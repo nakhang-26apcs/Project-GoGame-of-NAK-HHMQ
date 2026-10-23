@@ -21,11 +21,11 @@ struct Board {
     int cells[19][19]{};
 
     explicit Board(int boardSize = 9);
-    bool inside(int row, int col) const;
-    int at(int row, int col) const;
-    void set(int row, int col, int color);
-    bool sameAs(const Board& other) const;
+    bool Inside(int row, int col) const;
+    int At(int row, int col) const;
+    void Set(int row, int col, int color);
+    bool SameAs(const Board& other) const;
 };
-Group findGroup(const Board& board, int row, int col);
+Group FindGroup(const Board& board, int row, int col);
 
 #endif
