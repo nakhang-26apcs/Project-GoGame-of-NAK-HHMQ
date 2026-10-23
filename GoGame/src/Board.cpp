@@ -14,20 +14,27 @@ bool Board::inside(int row, int col) const {
 }
 
 int Board::at(int row, int col) const {
-    if (!inside(row, col)) throw std::out_of_range("Point outside board");
+    if (!inside(row, col)) {
+        throw std::out_of_range("Point outside board");
+    }
     return cells[row][col];
 }
 
 void Board::set(int row, int col, int color) {
-    if (!inside(row, col)) throw std::out_of_range("Point outside board");
+    if (!inside(row, col)) {
+        throw std::out_of_range("Point outside board");
+    }
     cells[row][col] = color;
 }
 
 bool Board::sameAs(const Board& other) const {
     if (size != other.size) return false;
-    for (int row = 0; row < size; row++) {
-        for (int col = 0; col < size; col++) {
-            if (cells[row][col] != other.cells[row][col]) return false;
+
+    for (int row = 0; row < size; ++row) {
+        for (int col = 0; col < size; ++col) {
+            if (cells[row][col] != other.cells[row][col]) {
+                return false;
+            }
         }
     }
     return true;
@@ -35,11 +42,14 @@ bool Board::sameAs(const Board& other) const {
 
 Group findGroup(const Board& board, int row, int col) {
     Group result;
-    if (!board.inside(row, col) || board.at(row, col) == EMPTY) return result;
+    if (!board.inside(row, col) || board.at(row, col) == EMPTY) {
+        return result;
+    }
 
-    const int color = board.at(row, col);
+    int color = board.at(row, col);
     bool visitedStone[19][19]{};
     bool visitedLiberty[19][19]{};
+
     const int dr[4] = {-1, 1, 0, 0};
     const int dc[4] = {0, 0, -1, 1};
 
@@ -52,21 +62,22 @@ Group findGroup(const Board& board, int row, int col) {
         q.pop();
         result.stones.push_back(now);
 
-        for (int k = 0; k < 4; k++) {
-            int nextRow = now.row + dr[k];
-            int nextCol = now.col + dc[k];
-            if (!board.inside(nextRow, nextCol)) continue;
+        for (int k = 0; k < 4; ++k) {
+            int nr = now.row + dr[k];
+            int nc = now.col + dc[k];
 
-            if (board.at(nextRow, nextCol) == color &&
-                !visitedStone[nextRow][nextCol]) {
-                visitedStone[nextRow][nextCol] = true;
-                q.push({nextRow, nextCol});
-            } else if (board.at(nextRow, nextCol) == EMPTY &&
-                       !visitedLiberty[nextRow][nextCol]) {
-                visitedLiberty[nextRow][nextCol] = true;
-                result.liberties.push_back({nextRow, nextCol});
+            if (!board.inside(nr, nc)) continue;
+
+            if (board.at(nr, nc) == color && !visitedStone[nr][nc]) {
+                visitedStone[nr][nc] = true;
+                q.push({nr, nc});
+            } else if (board.at(nr, nc) == EMPTY &&
+                       !visitedLiberty[nr][nc]) {
+                visitedLiberty[nr][nc] = true;
+                result.liberties.push_back({nr, nc});
             }
         }
     }
+
     return result;
 }

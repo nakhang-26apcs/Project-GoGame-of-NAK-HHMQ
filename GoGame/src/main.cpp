@@ -35,7 +35,7 @@ const char* errorMessage(Error error){
     }
 }
 int main() {
-    cout << "      =====Go Game=====        \n";
+    cout << "      =====Go Game=====       \n";
     cout << "Developed by naknak and NeOwami\n";
     while (true) {
         int Size;
@@ -75,7 +75,6 @@ int main() {
                 cout << "Invalid input, please enter again:\n";
             }
         }
-        cin.ignore(numeric_limits<streamsize>::max(), '\n');
         Game game(Size, handicap);
 
         while (true) {
