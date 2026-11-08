@@ -7,17 +7,13 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(Qt6 REQUIRED COMPONENTS Widgets)
 
-add_executable(GoConsole
-    src/main.cpp
-    src/Board.cpp
-    src/Game.cpp
-)
-target_include_directories(GoConsole PRIVATE include)
 
 qt_add_executable(GoGui WIN32 MACOSX_BUNDLE
-    src/qt_main.cpp
-    src/Board.cpp
-    src/Game.cpp
+    src/qt_main.cpp src/Board.cpp src/Game.cpp src/UI.cpp src/BoardWidget.cpp
+    include/Board.h include/BoardWidget.h include/UI.h
 )
 target_include_directories(GoGui PRIVATE include)
 target_link_libraries(GoGui PRIVATE Qt6::Widgets)
+if(MSVC)
+    target_compile_options(Tuan01 PRIVATE /utf-8)
+endif()
