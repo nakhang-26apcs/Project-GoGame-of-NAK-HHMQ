@@ -141,6 +141,7 @@ public:
     Error lastError() const { return lastError_; }
     std::vector<Board> positions() const;
     int positionCount() const { return static_cast<int>(positions().size()); }
+    const Score& finalScore() const { return state().finalScore; }
 
 private:
     void commit(const Event& event, const State& nextState);

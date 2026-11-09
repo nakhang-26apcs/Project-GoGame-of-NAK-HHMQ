@@ -10,7 +10,7 @@ find_package(Qt6 REQUIRED COMPONENTS Widgets)
 
 qt_add_executable(GoGui WIN32 MACOSX_BUNDLE
     src/qt_main.cpp src/Board.cpp src/Game.cpp src/UI.cpp src/BoardWidget.cpp
-    include/Board.h include/BoardWidget.h include/UI.h
+    include/Board.h include/BoardWidget.h include/UI.h include/Game.h
 )
 target_include_directories(GoGui PRIVATE include)
 target_link_libraries(GoGui PRIVATE Qt6::Widgets)
