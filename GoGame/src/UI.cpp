@@ -4,16 +4,6 @@
 #include <QVBoxLayout>
 #include <QMessageBox>
 
-void UI::mark(int row, int col) {
-    Board stones(9);
-    stones.set(row, col, BLACK);
-    board_.setPosition(stones, row, col);
-    status_.setText(QStringLiteral("Giao điểm %1   ·   row=%2, col=%3")
-        .arg(QString::fromStdString(formatCoord(stones.size, row, col))).arg(row).arg(col));
-}
-
-
-
 namespace {
 QString color(int value) {
     return value == BLACK ? QStringLiteral("Đen") : QStringLiteral("Trắng");
