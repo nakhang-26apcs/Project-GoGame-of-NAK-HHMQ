@@ -15,5 +15,5 @@ qt_add_executable(GoGui WIN32 MACOSX_BUNDLE
 target_include_directories(GoGui PRIVATE include)
 target_link_libraries(GoGui PRIVATE Qt6::Widgets)
 if(MSVC)
-    target_compile_options(Tuan01 PRIVATE /utf-8)
+    target_compile_options(GoGui PRIVATE /utf-8)
 endif()

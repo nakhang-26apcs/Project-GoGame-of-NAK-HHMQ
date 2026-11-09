@@ -3,6 +3,7 @@
 
 #include "BoardWidget.h"
 #include <QLabel>
+#include "Game.h"
 
 class UI : public QWidget {
 public:
