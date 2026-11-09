@@ -20,7 +20,6 @@ private:
     QSpinBox* handicap_;
     QPushButton *new_, *pass_, *resume_, *resign_;
     
-    void mark(int row, int col);
     void newGame();
     void perform(Event event);
     void refresh();
