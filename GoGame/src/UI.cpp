@@ -17,8 +17,13 @@ QString moveError(Error error) {
         default: return QStringLiteral("Thao tác không hợp lệ");
     }
 }
+//create and add that button (addWidget) into row
+QPushButton* createButton(QHBoxLayout* row, const QString& title) {
+    QPushButton* res = new QPushButton(title);
+    row->addWidget(res);
+    return res;
+}
 }/// local function, only in UI
-
 UI::UI() {
     setWindowTitle(QStringLiteral("GoGame"));
     resize(720, 700);
@@ -31,29 +36,35 @@ UI::UI() {
     }
     handicap_ = new QSpinBox;
     handicap_->setRange(0, 5);
-    new_ = new QPushButton(QStringLiteral("Tạo ván"));
-
+    
     setup->addWidget(new QLabel(QStringLiteral("Cỡ bàn")));
     setup->addWidget(sizeChoice_);
+    setup->addWidget(new QLabel(QStringLiteral("Chấp")));
     setup->addWidget(handicap_);
-    setup->addWidget(new_);
-
+    new_ = createButton(setup, QStringLiteral("Tạo ván"));
+    setup->addStretch();
     layout->addLayout(setup);
 
     QHBoxLayout* actions = new QHBoxLayout;
-    pass_ = new QPushButton(QStringLiteral("Bỏ lượt"));
-    resign_ = new QPushButton(QStringLiteral("Đầu hàng"));
-    resume_ = new QPushButton(QStringLiteral("Chơi tiếp"));
-    
-    actions->addWidget(pass_);
-    actions->addWidget(resign_);
-    actions->addWidget(resume_);
-
+    pass_ = createButton(actions, QStringLiteral("Bỏ lượt"));
+    resign_ = createButton(actions, QStringLiteral("Đầu hàng"));
+    resume_ = createButton(actions, QStringLiteral("Chơi tiếp"));
+    actions->addStretch();
     layout->addLayout(actions);
 
+    //decor status_
+    status_.setWordWrap(true);
+    status_.setStyleSheet("background: #e8eee9; color: #23352f; padding: 10px; font-weight: 600;"); // TEMP DECORATION. not sure it is good or not <(")
     layout->addWidget(&status_);
-    layout->addWidget(&board_);
+
+    //decor board_
+    layout->addWidget(&board_, 1);
+    
+    //decor notice_
+    notice_.setWordWrap(true);
+    notice_.setMinimumHeight(26);
     layout->addWidget(&notice_);
+
 
     board_.onIntersection = [this](int row, int col) {
         perform({Action::Place, row, col, game_.turn()});
@@ -70,12 +81,16 @@ UI::UI() {
         perform({Action::Resume});
     });
     connect(resign_, &QPushButton::clicked, this, [this] {
-        perform({Action::Resign, -1, -1, game_.turn()});
+        // Xác thực 2 bước <(")
+        if (QMessageBox::question(this, QStringLiteral("Đầu hàng"), QStringLiteral("Xác nhận đầu hàng?")) == QMessageBox::Yes)
+            perform({Action::Resign, -1, -1, game_.turn()});
     });
 
     refresh();
 }
-
+bool UI::atLiveBoard() const {
+    return true;
+}
 void UI::newGame() {
     game_.newGame(sizeChoice_->currentData().toInt(), handicap_->value());
     notice_.clear();
@@ -83,13 +98,17 @@ void UI::newGame() {
 }
 
 void UI::perform(Event event) {
+    if (!atLiveBoard()) {
+        notice_.setText(QStringLiteral("Đang xem lại.  Bấm 'Hiện tại' để tiếp tục."));
+        return;
+    }
     bool ok = false;
     switch (event.action) {
-    case Action::Place: ok = game_.play(event.row, event.col); break;
-    case Action::Pass: ok = game_.pass(); break;
-    case Action::Resume: ok = game_.resume(); break;
-    case Action::Resign: ok = game_.resign(event.color); break;
-    case Action::ScoreCompleted: break;
+        case Action::Place: ok = game_.play(event.row, event.col); break;
+        case Action::Pass: ok = game_.pass(); break;
+        case Action::Resume: ok = game_.resume(); break;
+        case Action::Resign: ok = game_.resign(event.color); break;
+        case Action::ScoreCompleted: break;
     }
     if (!ok) {
         notice_.setText(moveError(event.action == Action::Place ? game_.lastError() : Error::NotPlaying));
@@ -115,8 +134,9 @@ void UI::refresh() {
         .arg(game_.board().size).arg(game_.moveCount()).arg(game_.capturedBlack()).arg(game_.capturedWhite()));
     board_.setPosition(game_.board(), game_.lastRow(), game_.lastCol());
 
-    pass_->setEnabled(playing);
-    resign_->setEnabled(game_.phase() != Phase::Finished);
-    resume_->setEnabled(scoring);
+    bool live = atLiveBoard();
+    pass_->setEnabled(live && playing);
+    resign_->setEnabled(live && game_.phase() != Phase::Finished);
+    resume_->setEnabled(live && scoring);
 }
 

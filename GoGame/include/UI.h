@@ -23,6 +23,7 @@ private:
     void newGame();
     void perform(Event event);
     void refresh();
+    bool atLiveBoard() const;
 };
 
 #endif
