@@ -52,13 +52,9 @@ void PrintBoard(const Board& board) {
         cout << setw(3) << columnToChar(col);
     }
     /// In hàng số thứ tự cột (1..N).
-    cout << "\n     ";
-    for (int col = 0; col < board.size; ++col) {
-        cout << setw(3) << col + 1;
-    }
     cout << '\n';
 
-    /// In từng hàng của bàn cờ kèm chỉ số hàng ở hai bên trái/phải.
+    /// In từng hàng của bàn cờ kèm chỉ số hàng ở hai bên trái.
     for (int row = 0; row < board.size; ++row) {
         cout << setw(3) << row + 1 << "  ";
         for (int col = 0; col < board.size; ++col) {
@@ -73,13 +69,7 @@ void PrintBoard(const Board& board) {
             }
             cout << setw(3) << symbol;
         }
-        cout << setw(4) << (board.size - row) << '\n';
-    }
-
-    /// In lại hàng chữ cái cột ở cạnh dưới bàn cờ.
-    cout << "     ";
-    for (int col = 0; col < board.size; ++col) {
-        cout << setw(3) << columnToChar(col);
+        cout<<endl;
     }
     cout << "\n\n";
 }
