@@ -3,6 +3,11 @@
 #include <QPushButton>
 #include <QVBoxLayout>
 #include <QMessageBox>
+#include <QPushButton>
+#include <QSpinBox>
+#include <QVBoxLayout>
+#include <QListWidget>
+#include <QSignalBlocker>
 
 namespace {
 QString color(int value) {
@@ -23,17 +28,28 @@ QPushButton* createButton(QHBoxLayout* row, const QString& title) {
     row->addWidget(res);
     return res;
 }
+
+QString historyText(const Event& event, const State& after, int size) {
+    if (event.action == Action::Place)
+        return QStringLiteral("%1. %2 %3")
+            .arg(after.moveCount)
+            .arg(color(event.color), QString::fromStdString(formatCoord(size, event.row, event.col)));
+    if (event.action == Action::Pass)
+        return QStringLiteral("%1. %2 bỏ lượt")
+            .arg(after.moveCount)
+            .arg(color(event.color));
+    if (event.action == Action::ScoreCompleted) return QStringLiteral("Chốt điểm");
+    if (event.action == Action::Resume) return QStringLiteral("Chơi tiếp");
+    return color(event.color) + QStringLiteral(" đầu hàng");
+}
 }/// local function, only in UI
 UI::UI() {
     setWindowTitle(QStringLiteral("GoGame"));
-    resize(720, 700);
+    resize(900, 700);
     QVBoxLayout* layout = new QVBoxLayout(this);
-    
     QHBoxLayout* setup = new QHBoxLayout;
     sizeChoice_ = new QComboBox;
-    for (int size: {9, 13, 19}) {
-        sizeChoice_->addItem(QString::number(size), size);
-    }
+    for (int size: {9, 13, 19}) sizeChoice_->addItem(QString::number(size), size);
     handicap_ = new QSpinBox;
     handicap_->setRange(0, 5);
     
@@ -49,6 +65,9 @@ UI::UI() {
     pass_ = createButton(actions, QStringLiteral("Bỏ lượt"));
     resign_ = createButton(actions, QStringLiteral("Đầu hàng"));
     resume_ = createButton(actions, QStringLiteral("Chơi tiếp"));
+    undo_ = createButton(actions, QStringLiteral("Undo"));
+    redo_ = createButton(actions, QStringLiteral("Redo"));
+    live_ = createButton(actions, QStringLiteral("Hiện tại"));
     actions->addStretch();
     layout->addLayout(actions);
 
@@ -65,7 +84,18 @@ UI::UI() {
     notice_.setMinimumHeight(26);
     layout->addWidget(&notice_);
 
-
+    //decor history_
+    QHBoxLayout* scoring = new QHBoxLayout;
+    finalize_ = createButton(scoring, QStringLiteral("Chốt điểm"));
+    layout->addLayout(scoring);
+    history_ = new QListWidget;
+    history_->setMaximumHeight(94);
+    history_->setFlow(QListView::LeftToRight);
+    history_->setWrapping(false);
+    history_->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+    layout->addWidget(history_);
+    
+    
     board_.onIntersection = [this](int row, int col) {
         perform({Action::Place, row, col, game_.turn()});
     };
@@ -86,13 +116,35 @@ UI::UI() {
             perform({Action::Resign, -1, -1, game_.turn()});
     });
 
+    connect(finalize_, &QPushButton::clicked, this, [this] {perform({Action::ScoreCompleted});});
+    connect(undo_, &QPushButton::clicked, this, [this] {
+        if (!game_.undo()) return; // Chưa có chức năng không hợp lệ nút sẽ có màu khác, sẽ thêm sau
+        notice_.clear();
+        refresh();
+    });
+    connect(redo_, &QPushButton::clicked, this, [this] {
+        if (!game_.redo()) return; // Chưa có chức năng không hợp lệ nút sẽ có màu khác, sẽ thêm sau
+        notice_.clear();
+        refresh();
+    });
+    connect(live_, &QPushButton::clicked, this, [this] {
+        review_ = -1;
+        notice_.clear();
+        refresh();
+    });
+    connect(history_, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) {
+        review_ = item->data(Qt::UserRole).toInt();
+        notice_.clear();
+        refresh();
+    });
     refresh();
 }
 bool UI::atLiveBoard() const {
-    return true;
+    return review_ < 0;
 }
 void UI::newGame() {
     game_.newGame(sizeChoice_->currentData().toInt(), handicap_->value());
+    review_ = -1;
     notice_.clear();
     refresh();
 }
@@ -108,7 +160,9 @@ void UI::perform(Event event) {
         case Action::Pass: ok = game_.pass(); break;
         case Action::Resume: ok = game_.resume(); break;
         case Action::Resign: ok = game_.resign(event.color); break;
-        case Action::ScoreCompleted: break;
+        case Action::ScoreCompleted:
+            ok = (game_.phase() == Phase::ScoringReview && game_.checkScore().canDeclareWinner && game_.completeScore());
+            break;
     }
     if (!ok) {
         notice_.setText(moveError(event.action == Action::Place ? game_.lastError() : Error::NotPlaying));
@@ -120,23 +174,63 @@ void UI::perform(Event event) {
 
 // recalc status_ và redraw board_
 void UI::refresh() {
-    const bool playing = (game_.phase() == Phase::Playing);
-    const bool scoring = (game_.phase() == Phase::ScoringReview);
 
+    // Lấy trạng thái review_ hoặc bàn cờ đang đánh hiện tại
+    const State& state = review_ >= 0 ? game_.stateAt(review_) : game_.state();
+    const bool live = atLiveBoard();
+    const bool playing = (state.phase == Phase::Playing);
+    const bool scoring = (state.phase == Phase::ScoringReview);
+    const bool finished = (state.phase == Phase::Finished);
+    const ScoreCheck check = (scoring && live) ? game_.checkScore() : ScoreCheck{}; 
+
+    // update heading và score trên status_
     QString heading = QStringLiteral("Lượt ") + color(game_.turn());
     if (scoring) heading = QStringLiteral("Hai lượt bỏ liên tiếp - kiểm tra cuối ván");
-    if (game_.phase() == Phase::Finished) {
-        const int winner = (game_.winnerByResign() != EMPTY) ? game_.winnerByResign() : game_.finalScore().winner();
+    if (finished) {
+        const int winner = (state.winnerByResign != EMPTY) ? state.winnerByResign : state.finalScore.winner();
         heading = winner == EMPTY ? QStringLiteral("Hòa") : color(winner) + QStringLiteral(" thắng");
     }
-
+    if (!live) heading = QStringLiteral("Xem lại - ") + heading;
+    if ((scoring || finished) && state.winnerByResign == EMPTY) {
+        const Score score = scoring ? countArea(state.board, game_.komi2()) : state.finalScore;
+        heading += QStringLiteral("\nĐiểm %1 - Đen %2 / Trắng %3")
+            .arg(scoring ? QStringLiteral("tạm tính") : QStringLiteral("số"))
+            .arg(score.black2() / 2.0)
+            .arg(score.white2() / 2.0);
+        if (scoring && live && !check.canDeclareWinner) {
+            heading += QStringLiteral(" - chưa thể chốt (%1 nhóm chưa rõ)")
+                .arg(check.analysis.unresolvedGroups);
+        }
+    }
     status_.setText(heading + QStringLiteral("\nBàn %1 x %1 - Nước %2 - Bắt quân: Đen %3 / Trắng %4")
-        .arg(game_.board().size).arg(game_.moveCount()).arg(game_.capturedBlack()).arg(game_.capturedWhite()));
-    board_.setPosition(game_.board(), game_.lastRow(), game_.lastCol());
+        .arg(state.board.size)
+        .arg(state.moveCount)
+        .arg(state.capturedBlack)
+        .arg(state.capturedWhite));
 
-    bool live = atLiveBoard();
+    // vẽ lại trạng thái hiện tại
+    board_.setPosition(state.board, state.lastRow, state.lastCol);
+
+    // Bật/tắt các nút
     pass_->setEnabled(live && playing);
-    resign_->setEnabled(live && game_.phase() != Phase::Finished);
+    resign_->setEnabled(live && !finished);
     resume_->setEnabled(live && scoring);
+    finalize_->setEnabled(live && scoring && check.canDeclareWinner);
+    undo_->setEnabled(live && game_.canUndo());
+    redo_->setEnabled(live && game_.canRedo());
+    live_->setEnabled(!live);
+
+    // cập nhật thanh history_
+    QSignalBlocker block(history_);
+    history_->clear();
+    QListWidgetItem* initial = new QListWidgetItem(QStringLiteral("Bắt đầu"), history_);
+    initial->setData(Qt::UserRole, 0);
+    for (int i = 0; i < game_.end(); ++i) {
+        QString text = historyText(game_.record()[i], game_.stateAt(i + 1), state.board.size);
+        if (i >= game_.cursor()) text += QStringLiteral(" [Redo]");
+        QListWidgetItem* item = new QListWidgetItem(text, history_);
+        item->setData(Qt::UserRole, i + 1);
+    }
+    history_->setCurrentRow(live ? game_.cursor() : review_);
 }
 

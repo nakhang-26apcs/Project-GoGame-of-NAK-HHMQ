@@ -7,6 +7,7 @@
 #include <QComboBox>
 #include <QPushButton>
 #include <QSpinbox>
+#include <QListWidget>
 
 class UI : public QWidget {
 public:
@@ -19,7 +20,11 @@ private:
     QComboBox* sizeChoice_;
     QSpinBox* handicap_;
     QPushButton *new_, *pass_, *resume_, *resign_;
-    
+
+    QListWidget *history_;
+    QPushButton *undo_, *redo_, *live_, *finalize_;
+    int review_ = -1;
+
     void newGame();
     void perform(Event event);
     void refresh();
