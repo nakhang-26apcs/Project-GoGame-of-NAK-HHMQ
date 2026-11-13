@@ -1,13 +1,13 @@
 #include "UI.h"
 
-#include <QPushButton>
-#include <QVBoxLayout>
+#include <QComboBox>
+#include <QHBoxLayout>
+#include <QListWidget>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QSpinBox>
 #include <QVBoxLayout>
-#include <QListWidget>
-#include <QSignalBlocker>
 
 namespace {
 QString color(int value) {
@@ -184,7 +184,7 @@ void UI::refresh() {
     const ScoreCheck check = (scoring && live) ? game_.checkScore() : ScoreCheck{}; 
 
     // update heading và score trên status_
-    QString heading = QStringLiteral("Lượt ") + color(game_.turn());
+    QString heading = QStringLiteral("Lượt ") + color(state.turn);
     if (scoring) heading = QStringLiteral("Hai lượt bỏ liên tiếp - kiểm tra cuối ván");
     if (finished) {
         const int winner = (state.winnerByResign != EMPTY) ? state.winnerByResign : state.finalScore.winner();
