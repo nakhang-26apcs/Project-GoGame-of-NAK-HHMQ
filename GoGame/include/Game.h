@@ -115,7 +115,8 @@ public:
     bool redo();
     bool canUndo() const;
     bool canRedo() const;
-
+    bool restoreRecord(const std::vector<Event>& record, int cursor);
+    
     ScoreCheck checkScore() const;
 
     const State& state() const { return states_[cursor_]; }

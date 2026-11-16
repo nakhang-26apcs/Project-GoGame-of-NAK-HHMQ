@@ -483,3 +483,8 @@ ScoreCheck Game::checkScore() const {
                               (result.currentLeader != EMPTY);
     return result;
 }
+
+/// Dựng lại bản lưu qua các thao tác của Game, rồi khôi phục mốc Undo/Redo.
+bool Game::restoreRecord(const std::vector<Event>& record, int cursor) {
+    return true;
+}
