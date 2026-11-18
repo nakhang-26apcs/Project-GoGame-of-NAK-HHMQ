@@ -1,11 +1,13 @@
-#ifndef GO_TEAM_STORAGE_H
-#define GO_TEAM_STORAGE_H
+#ifndef STORAGE_H
+#define STORAGE_H
 
 #include "Game.h"
 #include <QString>
 
 struct MatchOptions {
-    int mode = 0, difficulty = 0, human = BLACK;
+    int mode = 0;       // 0: PvP, 1: PvAI
+    int difficulty = 0; // 0: dễ, 1: vừa, 2: khó
+    int human = BLACK;
 };
 
 struct SavedMatch {

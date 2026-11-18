@@ -2,12 +2,17 @@
 
 #include <QComboBox>
 #include <QHBoxLayout>
-#include <QListWidget>
 #include <QMessageBox>
 #include <QPushButton>
-#include <QSignalBlocker>
 #include <QSpinBox>
 #include <QVBoxLayout>
+#include <QListWidget>
+#include <QSignalBlocker>
+#include "Storage.h"
+#include <QCloseEvent>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QUuid>
 
 namespace {
 QString color(int value) {
@@ -42,7 +47,8 @@ QString historyText(const Event& event, const State& after, int size) {
     if (event.action == Action::Resume) return QStringLiteral("Chơi tiếp");
     return color(event.color) + QStringLiteral(" đầu hàng");
 }
-}/// local function, only in UI
+}// local function, only in UI
+
 UI::UI() {
     setWindowTitle(QStringLiteral("GoGame"));
     resize(900, 700);
@@ -59,6 +65,8 @@ UI::UI() {
     setup->addWidget(handicap_);
     new_ = createButton(setup, QStringLiteral("Tạo ván"));
     setup->addStretch();
+    save_ = createButton(setup, QStringLiteral("Lưu ván"));
+    load_ = createButton(setup, QStringLiteral("Mở ván"));
     layout->addLayout(setup);
 
     QHBoxLayout* actions = new QHBoxLayout;
@@ -84,10 +92,12 @@ UI::UI() {
     notice_.setMinimumHeight(26);
     layout->addWidget(&notice_);
 
-    //decor history_
+    //add scoring
     QHBoxLayout* scoring = new QHBoxLayout;
     finalize_ = createButton(scoring, QStringLiteral("Chốt điểm"));
     layout->addLayout(scoring);
+    
+    //decor history_
     history_ = new QListWidget;
     history_->setMaximumHeight(94);
     history_->setFlow(QListView::LeftToRight);
@@ -119,11 +129,13 @@ UI::UI() {
     connect(finalize_, &QPushButton::clicked, this, [this] {perform({Action::ScoreCompleted});});
     connect(undo_, &QPushButton::clicked, this, [this] {
         if (!game_.undo()) return; // Chưa có chức năng không hợp lệ nút sẽ có màu khác, sẽ thêm sau
+        dirty_ = true;
         notice_.clear();
         refresh();
     });
     connect(redo_, &QPushButton::clicked, this, [this] {
         if (!game_.redo()) return; // Chưa có chức năng không hợp lệ nút sẽ có màu khác, sẽ thêm sau
+        dirty_ = true;
         notice_.clear();
         refresh();
     });
@@ -137,14 +149,24 @@ UI::UI() {
         notice_.clear();
         refresh();
     });
+
+    connect(save_, &QPushButton::clicked, this, &UI::saveMatch);
+    connect(load_, &QPushButton::clicked, this, &UI::loadMatch);
+    matchId_ = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    matchName_ = QStringLiteral("Ván tập");
+
     refresh();
 }
 bool UI::atLiveBoard() const {
     return review_ < 0;
 }
 void UI::newGame() {
+    if (!confirmDiscard()) return;
     game_.newGame(sizeChoice_->currentData().toInt(), handicap_->value());
     review_ = -1;
+    dirty_ = false;
+    matchId_ = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    matchName_ = QStringLiteral("Ván tập");
     notice_.clear();
     refresh();
 }
@@ -168,12 +190,17 @@ void UI::perform(Event event) {
         notice_.setText(moveError(event.action == Action::Place ? game_.lastError() : Error::NotPlaying));
         return;
     }
+    dirty_ = true;
     notice_.clear();
     refresh();
 }
 
 // recalc status_ và redraw board_
 void UI::refresh() {
+    // Cập nhật tên ván và đánh dấu thay đổi chưa lưu.
+    QString title = QStringLiteral("GoGame - %1").arg(matchName_);
+    if (dirty_) title += QStringLiteral(" *");
+    setWindowTitle(title);
 
     // Lấy trạng thái review_ hoặc bàn cờ đang đánh hiện tại
     const State& state = review_ >= 0 ? game_.stateAt(review_) : game_.state();
@@ -198,8 +225,14 @@ void UI::refresh() {
             .arg(score.black2() / 2.0)
             .arg(score.white2() / 2.0);
         if (scoring && live && !check.canDeclareWinner) {
-            heading += QStringLiteral(" - chưa thể chốt (%1 nhóm chưa rõ)")
-                .arg(check.analysis.unresolvedGroups);
+            QString reason;
+            if (check.boardEmpty) reason = QStringLiteral("bàn cờ đang trống");
+            else if (check.hasUnresolvedGroups) {
+                reason = QStringLiteral("%1 nhóm chưa rõ").arg(check.analysis.unresolvedGroups);
+            } else if (check.hasUndeterminedRegion) {
+                reason = QStringLiteral("còn vùng đất chưa xác định");
+            } else reason = QStringLiteral("điểm hai bên đang hòa");
+            heading += QStringLiteral(" - chưa thể chốt (%1)").arg(reason);
         }
     }
     status_.setText(heading + QStringLiteral("\nBàn %1 x %1 - Nước %2 - Bắt quân: Đen %3 / Trắng %4")
@@ -232,5 +265,57 @@ void UI::refresh() {
         item->setData(Qt::UserRole, i + 1);
     }
     history_->setCurrentRow(live ? game_.cursor() : review_);
+    history_->scrollToItem(history_->currentItem(), QAbstractItemView::EnsureVisible);
 }
 
+
+bool UI::confirmDiscard() {
+    if (!dirty_) return true;
+    return QMessageBox::warning(this, QStringLiteral("Ván chưa lưu"),
+        QStringLiteral("Bỏ các thay đổi chưa lưu?"), QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Cancel) == QMessageBox::Discard;
+}
+
+void UI::closeEvent(QCloseEvent* event) {
+    if (confirmDiscard()) event->accept();
+    else event->ignore();
+}
+
+void UI::saveMatch() {
+    QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Lưu ván"), {}, "Go match (*.json)");
+    if (path.isEmpty()) return;
+    if (QFileInfo(path).suffix().isEmpty()) path += ".json";
+    QString error;
+    if (!SaveMatch(path, game_, {}, matchName_, matchId_, false, error)) {
+        QMessageBox::warning(this, QStringLiteral("Lưu thất bại"), error);
+        return;
+    }
+    dirty_ = false;
+    notice_.setText(QStringLiteral("Đã lưu %1").arg(QFileInfo(path).fileName()));
+    refresh();
+}
+
+void UI::loadMatch() {
+    const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("Mở ván"), {}, "Go match (*.json)");
+    if (path.isEmpty()) return;
+    SavedMatch candidate;
+    QString error;
+    if (!LoadMatch(path, candidate, error)) {
+        QMessageBox::warning(this, QStringLiteral("Không mở được ván"), error);
+        return;
+    }
+    if (candidate.options.mode == 1) {
+        QMessageBox::information(this, QStringLiteral("Ván PvAI"),
+            QStringLiteral(""));// Chưa có chế độ AI hihi
+        return;
+    }
+    if (!confirmDiscard()) return;
+    game_ = std::move(candidate.game);
+    matchName_ = candidate.name;
+    matchId_ = candidate.id;
+    review_ = -1;
+    dirty_ = false;
+    sizeChoice_->setCurrentIndex(sizeChoice_->findData(game_.board().size));
+    handicap_->setValue(game_.handicap());
+    notice_.setText(QStringLiteral("Đã mở %1").arg(matchName_));
+    refresh();
+}
