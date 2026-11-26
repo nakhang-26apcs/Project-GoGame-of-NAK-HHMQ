@@ -486,5 +486,6 @@ ScoreCheck Game::checkScore() const {
 
 /// Dựng lại bản lưu qua các thao tác của Game, rồi khôi phục mốc Undo/Redo.
 bool Game::restoreRecord(const std::vector<Event>& record, int cursor) {
+    /// NAK help me pls
     return true;
 }

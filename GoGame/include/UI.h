@@ -8,6 +8,9 @@
 #include <QPushButton>
 #include <QSpinbox>
 #include <QListWidget>
+#include "Storage.h"
+#include <QFutureWatcher>
+#include "AI.h"
 
 class UI : public QWidget {
 public:
@@ -32,6 +35,17 @@ private:
     bool confirmDiscard();
     void saveMatch();
     void loadMatch();
+
+    //option and AI
+    MatchOptions options_;
+    QComboBox *mode_, *human_, *difficulty_;
+    QPushButton* continueAI_;
+    QFutureWatcher<AIResult> search_;
+    std::shared_ptr<std::atomic_bool> cancel_;
+    bool thinking_ = false, paused_ = false;
+    bool isAITurn() const;
+    void startAI();
+    void finishAI();
 
     void newGame();
     void perform(Event event);
