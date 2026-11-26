@@ -4,6 +4,7 @@
 #include <queue>
 #include <set>
 #include <stdexcept>
+#include <cstdlib>
 
 namespace {
 /// Trả về màu quân đối phương (Đen <-> Trắng).
@@ -468,19 +469,20 @@ ScoreCheck Game::checkScore() const {
     result.score = countArea(board(), komi2_);
     result.analysis = analyzePosition(board());
     result.boardEmpty = board().isEmpty();
-    result.hasUndeterminedRegion = (result.score.neutral > 0);
     result.hasUnresolvedGroups = (result.analysis.unresolvedGroups > 0);
     result.currentLeader = result.score.winner();
 
     /// Chỉ công bố người chiến thắng chính thức khi thỏa mãn đồng thời 4 điều kiện:
     /// 1. Bàn cờ không trống.
-    /// 2. Không còn vùng đất trống nào chưa xác định thuộc về Đen hay Trắng (neutral == 0).
-    /// 3. Không còn nhóm quân nào chưa rõ sống/chết (unresolvedGroups == 0).
-    /// 4. Điểm số hai bên không hòa nhau (currentLeader != EMPTY).
-    result.canDeclareWinner = !result.boardEmpty &&
-                              !result.hasUndeterminedRegion &&
-                              !result.hasUnresolvedGroups &&
-                              (result.currentLeader != EMPTY);
+    /// 2. Không còn nhóm quân nào chưa rõ sống/chết (unresolvedGroups == 0).
+    /// 3. Chênh lệch điểm hiện tại lớn hơn tổng số giao điểm trống trung lập (neutral).
+
+    const int lead2 = std::abs(result.score.black2() - result.score.white2());
+    const int neutral2 = 2 * result.score.neutral;
+
+    result.canDeclareWinner = !result.boardEmpty
+                            && !result.hasUnresolvedGroups
+                            && lead2 > neutral2;
     return result;
 }
 

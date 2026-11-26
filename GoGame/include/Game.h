@@ -59,7 +59,6 @@ struct ScoreCheck {
     Score score;
     Analysis analysis;
     bool boardEmpty = false;
-    bool hasUndeterminedRegion = false; /// Còn vùng trống chạm cả 2 màu hoặc chưa phân định ranh giới.
     bool hasUnresolvedGroups = false;   /// Còn nhóm quân chưa chứng minh được sống/chết.
     bool canDeclareWinner = false;      /// Chỉ bằng true khi mọi vùng/nhóm đã rõ và tìm được người thắng.
     int currentLeader = EMPTY;          /// Bên đang dẫn trước tạm thời theo điểm hiện tại.
