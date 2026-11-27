@@ -229,9 +229,11 @@ void UI::refresh() {
             if (check.boardEmpty) reason = QStringLiteral("bàn cờ đang trống");
             else if (check.hasUnresolvedGroups) {
                 reason = QStringLiteral("%1 nhóm chưa rõ").arg(check.analysis.unresolvedGroups);
-            } else if (check.hasUndeterminedRegion) {
-                reason = QStringLiteral("còn vùng đất chưa xác định");
-            } else reason = QStringLiteral("điểm hai bên đang hòa");
+            } else if (check.currentLeader == EMPTY) {
+                reason = QStringLiteral("hai bên đang hòa điểm");
+            } else {
+                reason = QStringLiteral("%1 ô trung lập còn lại có thể làm thay đổi kết quả").arg(check.score.neutral);
+            }
             heading += QStringLiteral(" - chưa thể chốt (%1)").arg(reason);
         }
     }

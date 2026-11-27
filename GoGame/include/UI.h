@@ -6,7 +6,7 @@
 #include <QLabel>
 #include <QComboBox>
 #include <QPushButton>
-#include <QSpinbox>
+#include <QSpinBox>
 #include <QListWidget>
 #include "Storage.h"
 #include <QFutureWatcher>

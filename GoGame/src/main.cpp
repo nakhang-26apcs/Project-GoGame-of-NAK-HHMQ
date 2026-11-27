@@ -204,9 +204,10 @@ int HandleScoreCheckAndPrompt(Game& game, bool fromTwoPasses) {
         if (check.boardEmpty) {
             cout << "     Reason: The board is currently empty.\n";
         } else {
-            if (check.hasUndeterminedRegion) {
+            const int lead2 = std::abs(sc.black2() - sc.white2());
+            if (sc.neutral > 0 && lead2 <= 2 * sc.neutral) {
                 cout << "     Reason 1: " << sc.neutral
-                     << " empty intersection(s) cannot be determined for either side";
+                << " neutral intersection(s) could change the result";
                 if (!sc.neutralSample.empty()) {
                     cout << " (e.g., ";
                     for (size_t i = 0; i < sc.neutralSample.size(); ++i) {

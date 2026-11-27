@@ -476,7 +476,7 @@ ScoreCheck Game::checkScore() const {
     /// 1. Bàn cờ không trống.
     /// 2. Không còn nhóm quân nào chưa rõ sống/chết (unresolvedGroups == 0).
     /// 3. Chênh lệch điểm hiện tại lớn hơn tổng số giao điểm trống trung lập (neutral).
-
+    
     const int lead2 = std::abs(result.score.black2() - result.score.white2());
     const int neutral2 = 2 * result.score.neutral;
 
