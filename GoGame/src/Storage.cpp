@@ -204,6 +204,6 @@ bool LoadMatch(const QString& path, SavedMatch& match, QString& error) {
         error = QStringLiteral("Giai đoạn ván không khớp với lịch sử đã lưu.");
         return false;
     }
-    match = move(next);
+    match = std::move(next);
     return true;
 }
