@@ -208,7 +208,7 @@ void UI::refresh() {
     const bool playing = (state.phase == Phase::Playing);
     const bool scoring = (state.phase == Phase::ScoringReview);
     const bool finished = (state.phase == Phase::Finished);
-    const ScoreCheck check = (scoring && live) ? game_.checkScore() : ScoreCheck{}; 
+    const ScoreCheck check = (scoring && live) ? game_.checkScore() : ScoreCheck{};
 
     // update heading và score trên status_
     QString heading = QStringLiteral("Lượt ") + color(state.turn);
@@ -219,22 +219,30 @@ void UI::refresh() {
     }
     if (!live) heading = QStringLiteral("Xem lại - ") + heading;
     if ((scoring || finished) && state.winnerByResign == EMPTY) {
-        const Score score = scoring ? countArea(state.board, game_.komi2()) : state.finalScore;
+        const Score score = !scoring ? state.finalScore
+            : live ? check.score : countArea(state.board, game_.komi2());
         heading += QStringLiteral("\nĐiểm %1 - Đen %2 / Trắng %3")
             .arg(scoring ? QStringLiteral("tạm tính") : QStringLiteral("số"))
             .arg(score.black2() / 2.0)
             .arg(score.white2() / 2.0);
-        if (scoring && live && !check.canDeclareWinner) {
-            QString reason;
-            if (check.boardEmpty) reason = QStringLiteral("bàn cờ đang trống");
-            else if (check.hasUnresolvedGroups) {
-                reason = QStringLiteral("%1 nhóm chưa rõ").arg(check.analysis.unresolvedGroups);
-            } else if (check.currentLeader == EMPTY) {
-                reason = QStringLiteral("hai bên đang hòa điểm");
-            } else {
-                reason = QStringLiteral("%1 ô trung lập còn lại có thể làm thay đổi kết quả").arg(check.score.neutral);
+        if (scoring && live) {
+            if (score.neutral > 0) {
+                heading += QStringLiteral("\nÔ trung lập: %1").arg(score.neutral);
             }
-            heading += QStringLiteral(" - chưa thể chốt (%1)").arg(reason);
+            if (check.canDeclareWinner && score.neutral > 0) {
+                heading += QStringLiteral(" - đủ chênh lệch để chốt điểm");
+            } else if (!check.canDeclareWinner) {
+                QString reason;
+                if (check.boardEmpty) reason = QStringLiteral("bàn cờ đang trống");
+                else if (check.hasUnresolvedGroups) {
+                    reason = QStringLiteral("%1 nhóm chưa rõ").arg(check.analysis.unresolvedGroups);
+                } else if (check.currentLeader == EMPTY) {
+                    reason = QStringLiteral("điểm hai bên đang hòa");
+                } else {
+                    reason = QStringLiteral("các ô trung lập vẫn có thể ảnh hưởng kết quả");
+                }
+                heading += QStringLiteral("\nChưa thể chốt điểm: %1").arg(reason);
+            }
         }
     }
     status_.setText(heading + QStringLiteral("\nBàn %1 x %1 - Nước %2 - Bắt quân: Đen %3 / Trắng %4")
@@ -307,7 +315,7 @@ void UI::loadMatch() {
     }
     if (candidate.options.mode == 1) {
         QMessageBox::information(this, QStringLiteral("Ván PvAI"),
-            QStringLiteral(""));// Chưa có chế độ AI hihi
+            QStringLiteral("chưa hỗ trợ PvAI"));
         return;
     }
     if (!confirmDiscard()) return;

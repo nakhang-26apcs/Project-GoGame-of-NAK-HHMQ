@@ -488,6 +488,27 @@ ScoreCheck Game::checkScore() const {
 
 /// Dựng lại bản lưu qua các thao tác của Game, rồi khôi phục mốc Undo/Redo.
 bool Game::restoreRecord(const std::vector<Event>& record, int cursor) {
-    /// NAK help me pls
+    if (cursor < 0 || cursor > static_cast<int>(record.size()) || record.size() > 4000)
+        return false;
+
+    Game restored(size_, handicap_);
+    for (const Event& event : record) {
+        bool ok = false;
+        switch (event.action) {
+        case Action::Place: ok = restored.play(event.row, event.col); break;
+        case Action::Pass: ok = restored.pass(); break;
+        case Action::Resume: ok = restored.resume(); break;
+        case Action::Resign: ok = restored.resign(event.color); break;
+        case Action::ScoreCompleted: ok = restored.completeScore(); break;
+        }
+        if (!ok) return false;
+        const Event& actual = restored.record().back();
+        if (actual.action != event.action || actual.row != event.row || actual.col != event.col ||
+            actual.color != event.color || actual.captured != event.captured)
+            return false;
+    }
+    if (restored.phase() == Phase::Finished && cursor != restored.end()) return false;
+    restored.cursor_ = cursor;
+    *this = std::move(restored);
     return true;
 }
