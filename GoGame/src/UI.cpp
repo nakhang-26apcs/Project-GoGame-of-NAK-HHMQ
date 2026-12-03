@@ -6,6 +6,8 @@
 #include <QPushButton>
 #include <QSpinBox>
 #include <QVBoxLayout>
+#include <QtConcurrentRun>
+#include <QRandomGenerator>
 #include <QListWidget>
 #include <QSignalBlocker>
 #include "Storage.h"
@@ -15,6 +17,9 @@
 #include <QUuid>
 
 namespace {
+void cancelSearch(const std::shared_ptr<std::atomic_bool>& flag) {
+    if (flag) flag->store(true);
+}
 QString color(int value) {
     return value == BLACK ? QStringLiteral("Đen") : QStringLiteral("Trắng");
 }
@@ -69,6 +74,33 @@ UI::UI() {
     load_ = createButton(setup, QStringLiteral("Mở ván"));
     layout->addLayout(setup);
 
+    auto* players = new QHBoxLayout;
+    mode_ = new QComboBox;
+    mode_->addItem(QStringLiteral("Hai người"), 0);
+    mode_->addItem(QStringLiteral("Chơi với máy"), 1);
+    human_ = new QComboBox;
+    human_->addItem(QStringLiteral("Đen"), BLACK);
+    human_->addItem(QStringLiteral("Trắng"), WHITE);
+    difficulty_ = new QComboBox;
+    difficulty_->addItem(QStringLiteral("Dễ"), 0);
+    difficulty_->addItem(QStringLiteral("Vừa"), 1);
+    difficulty_->addItem(QStringLiteral("Khó"), 2);
+    players->addWidget(new QLabel(QStringLiteral("Chế độ")));
+    players->addWidget(mode_);
+    players->addWidget(new QLabel(QStringLiteral("Bạn cầm")));
+    players->addWidget(human_);
+    players->addWidget(new QLabel(QStringLiteral("Độ khó")));
+    players->addWidget(difficulty_);
+    players->addStretch();
+    layout->addLayout(players);
+    auto updateSetup = [this] {
+        const bool versusAI = mode_->currentData().toInt() == 1;
+        human_->setEnabled(versusAI);
+        difficulty_->setEnabled(versusAI);
+    };
+    connect(mode_, &QComboBox::currentIndexChanged, this, updateSetup);
+    updateSetup();
+
     QHBoxLayout* actions = new QHBoxLayout;
     pass_ = createButton(actions, QStringLiteral("Bỏ lượt"));
     resign_ = createButton(actions, QStringLiteral("Đầu hàng"));
@@ -76,6 +108,7 @@ UI::UI() {
     undo_ = createButton(actions, QStringLiteral("Undo"));
     redo_ = createButton(actions, QStringLiteral("Redo"));
     live_ = createButton(actions, QStringLiteral("Hiện tại"));
+    continueAI_ = createButton(actions, QStringLiteral("Cho máy đi tiếp"));
     actions->addStretch();
     layout->addLayout(actions);
 
@@ -107,14 +140,24 @@ UI::UI() {
     
     
     board_.onIntersection = [this](int row, int col) {
+        if (isAITurn()) return;
         perform({Action::Place, row, col, game_.turn()});
     };
+    
+    connect(&search_, &QFutureWatcher<AIResult>::finished, this, &UI::finishAI);
+    connect(continueAI_, &QPushButton::clicked, this, [this] {
+        paused_ = false;
+        dirty_ = true;
+        notice_.clear();
+        refresh();
+    });
     
     connect(sizeChoice_, &QComboBox::currentIndexChanged, this, [this] {
         handicap_->setMaximum(sizeChoice_->currentData().toInt() == 9 ? 5 : 9);
     });
     connect(new_, &QPushButton::clicked, this, &UI::newGame);
     connect(pass_, &QPushButton::clicked, this, [this] {
+        if (isAITurn()) return;
         perform({Action::Pass, -1, -1, game_.turn()});
     });
     connect(resume_, &QPushButton::clicked, this, [this] {
@@ -122,19 +165,24 @@ UI::UI() {
     });
     connect(resign_, &QPushButton::clicked, this, [this] {
         // Xác thực 2 bước <(")
+        const int player = options_.mode == 1 ? options_.human : game_.turn();
         if (QMessageBox::question(this, QStringLiteral("Đầu hàng"), QStringLiteral("Xác nhận đầu hàng?")) == QMessageBox::Yes)
-            perform({Action::Resign, -1, -1, game_.turn()});
+            perform({Action::Resign, -1, -1, player});
     });
 
     connect(finalize_, &QPushButton::clicked, this, [this] {perform({Action::ScoreCompleted});});
     connect(undo_, &QPushButton::clicked, this, [this] {
         if (!game_.undo()) return; // Chưa có chức năng không hợp lệ nút sẽ có màu khác, sẽ thêm sau
+        cancelSearch(cancel_);
+       paused_ = isAITurn();
         dirty_ = true;
         notice_.clear();
         refresh();
     });
     connect(redo_, &QPushButton::clicked, this, [this] {
         if (!game_.redo()) return; // Chưa có chức năng không hợp lệ nút sẽ có màu khác, sẽ thêm sau
+        cancelSearch(cancel_);
+       paused_ = isAITurn();
         dirty_ = true;
         notice_.clear();
         refresh();
@@ -145,6 +193,7 @@ UI::UI() {
         refresh();
     });
     connect(history_, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) {
+        cancelSearch(cancel_);
         review_ = item->data(Qt::UserRole).toInt();
         notice_.clear();
         refresh();
@@ -160,8 +209,49 @@ UI::UI() {
 bool UI::atLiveBoard() const {
     return review_ < 0;
 }
+
+bool UI::isAITurn() const {
+    return atLiveBoard() && options_.mode == 1 && game_.phase() == Phase::Playing
+        && game_.turn() != options_.human;
+}
+
+void UI::startAI() {
+    if (thinking_ || paused_ || !isAITurn()) return;
+    thinking_ = true;
+    cancel_ = std::make_shared<std::atomic_bool>(false);
+    /// Chụp bàn trên luồng UI. Luồng nền nhận dữ liệu riêng của lượt tìm.
+    const auto seed = QRandomGenerator::global()->generate();
+    search_.setFuture(QtConcurrent::run(&Think, SearchFrom(game_, options_.difficulty),
+                                        0, seed, cancel_));
+}
+
+void UI::finishAI() {
+    const AIResult result = search_.result();
+    /// Cờ này vẫn bắt được trường hợp Undo sau khi Think() trả về nhưng trước finished().
+    const bool discard = cancel_->load() || result.cancelled;
+    cancel_.reset();
+    thinking_ = false;
+    if (discard || paused_ || !isAITurn()) {
+        refresh();
+        return;
+    }
+    if (result.hasMove && result.move.color == game_.turn() &&
+        (result.move.action == Action::Place || result.move.action == Action::Pass)) {
+        perform(result.move);
+        if (!isAITurn()) return;  /// Game đã nhận nước và đổi lượt hoặc chuyển sang chốt điểm.
+    }
+    paused_ = true;
+    notice_.setText(QStringLiteral("Máy chưa thực hiện được nước đi. Bạn có thể cho máy thử lại."));
+    refresh();
+}
+
 void UI::newGame() {
     if (!confirmDiscard()) return;
+    cancelSearch(cancel_);
+    paused_ = false;
+    options_.mode = mode_->currentData().toInt();
+    options_.human = human_->currentData().toInt();
+    options_.difficulty = difficulty_->currentData().toInt();
     game_.newGame(sizeChoice_->currentData().toInt(), handicap_->value());
     review_ = -1;
     dirty_ = false;
@@ -181,7 +271,10 @@ void UI::perform(Event event) {
         case Action::Place: ok = game_.play(event.row, event.col); break;
         case Action::Pass: ok = game_.pass(); break;
         case Action::Resume: ok = game_.resume(); break;
-        case Action::Resign: ok = game_.resign(event.color); break;
+        case Action::Resign:
+            ok = game_.resign(event.color);
+            if (ok) cancelSearch(cancel_);
+            break;
         case Action::ScoreCompleted:
             ok = (game_.phase() == Phase::ScoringReview && game_.checkScore().canDeclareWinner && game_.completeScore());
             break;
@@ -197,6 +290,7 @@ void UI::perform(Event event) {
 
 // recalc status_ và redraw board_
 void UI::refresh() {
+    startAI();
     // Cập nhật tên ván và đánh dấu thay đổi chưa lưu.
     QString title = QStringLiteral("GoGame - %1").arg(matchName_);
     if (dirty_) title += QStringLiteral(" *");
@@ -209,9 +303,11 @@ void UI::refresh() {
     const bool scoring = (state.phase == Phase::ScoringReview);
     const bool finished = (state.phase == Phase::Finished);
     const ScoreCheck check = (scoring && live) ? game_.checkScore() : ScoreCheck{};
-
     // update heading và score trên status_
     QString heading = QStringLiteral("Lượt ") + color(state.turn);
+    const bool aiTurn = isAITurn();
+    if (aiTurn) heading += paused_ ? QStringLiteral(" (máy đang tạm dừng)")
+                                   : QStringLiteral(" (máy đang nghĩ)");
     if (scoring) heading = QStringLiteral("Hai lượt bỏ liên tiếp - kiểm tra cuối ván");
     if (finished) {
         const int winner = (state.winnerByResign != EMPTY) ? state.winnerByResign : state.finalScore.winner();
@@ -255,7 +351,8 @@ void UI::refresh() {
     board_.setPosition(state.board, state.lastRow, state.lastCol);
 
     // Bật/tắt các nút
-    pass_->setEnabled(live && playing);
+    pass_->setEnabled(live && playing && !aiTurn);
+    continueAI_->setVisible(aiTurn && paused_);
     resign_->setEnabled(live && !finished);
     resume_->setEnabled(live && scoring);
     finalize_->setEnabled(live && scoring && check.canDeclareWinner);
@@ -286,8 +383,13 @@ bool UI::confirmDiscard() {
 }
 
 void UI::closeEvent(QCloseEvent* event) {
-    if (confirmDiscard()) event->accept();
-    else event->ignore();
+    if (!confirmDiscard()) {
+        event->ignore();
+        return;
+    }
+    paused_ = true;
+    cancelSearch(cancel_);
+    event->accept();
 }
 
 void UI::saveMatch() {
@@ -295,7 +397,7 @@ void UI::saveMatch() {
     if (path.isEmpty()) return;
     if (QFileInfo(path).suffix().isEmpty()) path += ".json";
     QString error;
-    if (!SaveMatch(path, game_, {}, matchName_, matchId_, false, error)) {
+    if (!SaveMatch(path, game_, options_, matchName_, matchId_, paused_, error)) {
         QMessageBox::warning(this, QStringLiteral("Lưu thất bại"), error);
         return;
     }
@@ -313,12 +415,10 @@ void UI::loadMatch() {
         QMessageBox::warning(this, QStringLiteral("Không mở được ván"), error);
         return;
     }
-    if (candidate.options.mode == 1) {
-        QMessageBox::information(this, QStringLiteral("Ván PvAI"),
-            QStringLiteral("chưa hỗ trợ PvAI"));
-        return;
-    }
     if (!confirmDiscard()) return;
+    cancelSearch(cancel_);
+    options_ = candidate.options;
+    paused_ = candidate.aiPaused;
     game_ = std::move(candidate.game);
     matchName_ = candidate.name;
     matchId_ = candidate.id;
@@ -326,6 +426,9 @@ void UI::loadMatch() {
     dirty_ = false;
     sizeChoice_->setCurrentIndex(sizeChoice_->findData(game_.board().size));
     handicap_->setValue(game_.handicap());
+    mode_->setCurrentIndex(mode_->findData(options_.mode));
+    human_->setCurrentIndex(human_->findData(options_.human));
+    difficulty_->setCurrentIndex(difficulty_->findData(options_.difficulty));
     notice_.setText(QStringLiteral("Đã mở %1").arg(matchName_));
     refresh();
 }

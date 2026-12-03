@@ -1,0 +1,3 @@
+/Users/nakhang/Downloads/naknak/Project-GoGame-of-NAK-HHMQ/GoGame/build/macos-ui/CMakeFiles/Gogame.dir
+/Users/nakhang/Downloads/naknak/Project-GoGame-of-NAK-HHMQ/GoGame/build/macos-ui/CMakeFiles/edit_cache.dir
+/Users/nakhang/Downloads/naknak/Project-GoGame-of-NAK-HHMQ/GoGame/build/macos-ui/CMakeFiles/rebuild_cache.dir
