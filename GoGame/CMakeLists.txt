@@ -12,8 +12,7 @@ qt_add_executable(Gogame WIN32 MACOSX_BUNDLE
     src/main.cpp src/BoardWidget.cpp src/Board.cpp
     src/UI.cpp src/Game.cpp
     src/Storage.cpp
-    src/Assets.cpp src/Audio.cpp
-    include/Board.h include/BoardWidget.h include/Game.h include/Storage.h include/UI.h include/Assets.cpp include/Audio.cpp
+    include/Board.h include/BoardWidget.h include/Game.h include/Storage.h include/UI.h
 )
 target_include_directories(Gogame PRIVATE include)
 target_link_libraries(Gogame PRIVATE Qt6::Widgets)
