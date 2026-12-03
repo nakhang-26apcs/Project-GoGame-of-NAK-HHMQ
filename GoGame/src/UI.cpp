@@ -182,7 +182,7 @@ UI::UI() {
     connect(redo_, &QPushButton::clicked, this, [this] {
         if (!game_.redo()) return; // Chưa có chức năng không hợp lệ nút sẽ có màu khác, sẽ thêm sau
         cancelSearch(cancel_);
-       paused_ = isAITurn();
+        paused_ = isAITurn();
         dirty_ = true;
         notice_.clear();
         refresh();
