@@ -11,10 +11,13 @@
 #include "Storage.h"
 #include <QFutureWatcher>
 #include "AI.h"
+#include "Audio.h"
+#include <QCheckBox>
 
 class UI : public QWidget {
 public:
     UI();
+    ~UI() override;
 protected:
     void closeEvent(QCloseEvent* event) override;
 
@@ -46,6 +49,14 @@ private:
     bool isAITurn() const;
     void startAI();
     void finishAI();
+
+    Audio audio_;
+    QComboBox* theme_;
+    QCheckBox *music_, *effects_;
+    QLabel blackAvatar_, whiteAvatar_;
+    void updateTheme();
+    void updateVolume();
+    void playMoveSound(Action action);
 
     void newGame();
     void perform(Event event);

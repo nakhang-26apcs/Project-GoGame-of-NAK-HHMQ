@@ -1,4 +1,5 @@
 #include "UI.h"
+#include "Assets.h"
 
 #include <QComboBox>
 #include <QHBoxLayout>
@@ -101,6 +102,23 @@ UI::UI() {
     connect(mode_, &QComboBox::currentIndexChanged, this, updateSetup);
     updateSetup();
 
+    QHBoxLayout* appearance = new QHBoxLayout;
+    theme_ = new QComboBox;
+    theme_->addItems({QStringLiteral("Classic"), QStringLiteral("Naruto"), QStringLiteral("Batman")});
+    music_ = new QCheckBox(QStringLiteral("Nhạc nền"));
+    effects_ = new QCheckBox(QStringLiteral("Hiệu ứng"));
+    effects_->setChecked(true);
+    appearance->addWidget(new QLabel(QStringLiteral("Giao diện")));
+    appearance->addWidget(theme_);
+    appearance->addWidget(music_);
+    appearance->addWidget(effects_);
+    appearance->addStretch();
+    blackAvatar_.setToolTip(QStringLiteral("Đen"));
+    whiteAvatar_.setToolTip(QStringLiteral("Trắng"));
+    appearance->addWidget(&blackAvatar_);
+    appearance->addWidget(&whiteAvatar_);
+    layout->addLayout(appearance);
+
     QHBoxLayout* actions = new QHBoxLayout;
     pass_ = createButton(actions, QStringLiteral("Bỏ lượt"));
     resign_ = createButton(actions, QStringLiteral("Đầu hàng"));
@@ -144,6 +162,9 @@ UI::UI() {
         perform({Action::Place, row, col, game_.turn()});
     };
     
+    connect(theme_, &QComboBox::currentIndexChanged, this, &UI::updateTheme);
+    connect(music_, &QCheckBox::toggled, this, &UI::updateVolume);
+    connect(effects_, &QCheckBox::toggled, this, &UI::updateVolume);
     connect(&search_, &QFutureWatcher<AIResult>::finished, this, &UI::finishAI);
     connect(continueAI_, &QPushButton::clicked, this, [this] {
         paused_ = false;
@@ -204,8 +225,17 @@ UI::UI() {
     matchId_ = QUuid::createUuid().toString(QUuid::WithoutBraces);
     matchName_ = QStringLiteral("Ván tập");
 
+    updateVolume();
+    audio_.setScene(true);
+    updateTheme();
     refresh();
 }
+
+UI::~UI() {
+    cancelSearch(cancel_);
+    search_.waitForFinished();
+}
+
 bool UI::atLiveBoard() const {
     return review_ < 0;
 }
@@ -259,6 +289,7 @@ void UI::newGame() {
     matchName_ = QStringLiteral("Ván tập");
     notice_.clear();
     refresh();
+    audio_.play("hieu_ung_bat_dau_van");
 }
 
 void UI::perform(Event event) {
@@ -285,6 +316,7 @@ void UI::perform(Event event) {
     }
     dirty_ = true;
     notice_.clear();
+    playMoveSound(event.action);
     refresh();
 }
 
@@ -431,4 +463,26 @@ void UI::loadMatch() {
     difficulty_->setCurrentIndex(difficulty_->findData(options_.difficulty));
     notice_.setText(QStringLiteral("Đã mở %1").arg(matchName_));
     refresh();
+}
+
+void UI::updateTheme() {
+    int theme = theme_->currentIndex();
+    board_.setTheme(theme);
+    blackAvatar_.setPixmap(themeImage(theme, "avatar_black").scaled(36, 36, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    whiteAvatar_.setPixmap(themeImage(theme, "avatar_white").scaled(36, 36, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    audio_.setTheme(theme);
+}
+
+void UI::updateVolume() {
+    audio_.setVolume(music_->isChecked() ? 20 : 0, effects_->isChecked() ? 65 : 0);
+}
+
+void UI::playMoveSound(Action action) {
+    if (action == Action::Place) {
+        audio_.play(game_.lastCaptured() ? "hieu_ung_bat_quan" : "hieu_ung_dat_quan");
+    } else if (action == Action::Pass) {
+        audio_.play("hieu_ung_bo_luot");
+    } else if (action == Action::ScoreCompleted) {
+        audio_.play("hieu_ung_xac_nhan_chot_diem");
+    }
 }
