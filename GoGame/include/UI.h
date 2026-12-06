@@ -22,6 +22,12 @@ protected:
     void closeEvent(QCloseEvent* event) override;
 
 private:
+    // Tạo widget và nối sự kiện tách riêng để dễ tìm phần cần sửa.
+    void createSetup(QVBoxLayout* layout);
+    void createActions(QVBoxLayout* layout);
+    void createBoardArea(QVBoxLayout* layout);
+    void connectEvents();
+
     Game game_;
     BoardWidget board_;
     QLabel status_, notice_;
@@ -62,6 +68,10 @@ private:
     void perform(Event event);
     void refresh();
     bool atLiveBoard() const;
+    // Cập nhật trạng thái, nút bấm và lịch sử theo ván hiện tại hoặc vị trí xme lại
+    void refreshStatus();
+    void refreshButtons();
+    void refreshHistory();
 };
 
 #endif
