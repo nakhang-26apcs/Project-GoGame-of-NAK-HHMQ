@@ -59,6 +59,20 @@ UI::UI() {
     setWindowTitle(QStringLiteral("GoGame"));
     resize(900, 700);
     QVBoxLayout* layout = new QVBoxLayout(this);
+    createSetup(layout);
+    createActions(layout);
+    createBoardArea(layout);
+    connectEvents();
+    matchId_ = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    matchName_ = QStringLiteral("Ván tập");
+
+    updateVolume();
+    audio_.setScene(true);
+    updateTheme();
+    refresh();
+}
+// Tạo combobox, checkbox, avatar và nút Lưu/Mở
+void UI::createSetup(QVBoxLayout* layout) {
     QHBoxLayout* setup = new QHBoxLayout;
     sizeChoice_ = new QComboBox;
     for (int size: {9, 13, 19}) sizeChoice_->addItem(QString::number(size), size);
@@ -94,13 +108,6 @@ UI::UI() {
     players->addWidget(difficulty_);
     players->addStretch();
     layout->addLayout(players);
-    auto updateSetup = [this] {
-        const bool versusAI = mode_->currentData().toInt() == 1;
-        human_->setEnabled(versusAI);
-        difficulty_->setEnabled(versusAI);
-    };
-    connect(mode_, &QComboBox::currentIndexChanged, this, updateSetup);
-    updateSetup();
 
     QHBoxLayout* appearance = new QHBoxLayout;
     theme_ = new QComboBox;
@@ -118,7 +125,10 @@ UI::UI() {
     appearance->addWidget(&blackAvatar_);
     appearance->addWidget(&whiteAvatar_);
     layout->addLayout(appearance);
+}
 
+//Tạo các nút hành động
+void UI::createActions(QVBoxLayout* layout) {
     QHBoxLayout* actions = new QHBoxLayout;
     pass_ = createButton(actions, QStringLiteral("Bỏ lượt"));
     resign_ = createButton(actions, QStringLiteral("Đầu hàng"));
@@ -129,7 +139,10 @@ UI::UI() {
     continueAI_ = createButton(actions, QStringLiteral("Cho máy đi tiếp"));
     actions->addStretch();
     layout->addLayout(actions);
+}
 
+// Tạo khu vực bàn cờ
+void UI::createBoardArea(QVBoxLayout* layout){
     //decor status_
     status_.setWordWrap(true);
     status_.setStyleSheet("background: #e8eee9; color: #23352f; padding: 10px; font-weight: 600;"); // TEMP DECORATION. not sure it is good or not <(")
@@ -154,9 +167,19 @@ UI::UI() {
     history_->setFlow(QListView::LeftToRight);
     history_->setWrapping(false);
     history_->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
-    layout->addWidget(history_);
-    
-    
+    layout->addWidget(history_, 1);
+}
+
+// Kết nối các events, bao gồm cả đổi thêm, nhạc, hiệu ứng, các nút và lịch sử
+void UI::connectEvents() {
+    auto updateSetup = [this] {
+        const bool versusAI = mode_->currentData().toInt() == 1;
+        human_->setEnabled(versusAI);
+        difficulty_->setEnabled(versusAI);
+    };
+    connect(mode_, &QComboBox::currentIndexChanged, this, updateSetup);
+    updateSetup();
+
     board_.onIntersection = [this](int row, int col) {
         if (isAITurn()) return;
         perform({Action::Place, row, col, game_.turn()});
@@ -222,15 +245,7 @@ UI::UI() {
 
     connect(save_, &QPushButton::clicked, this, &UI::saveMatch);
     connect(load_, &QPushButton::clicked, this, &UI::loadMatch);
-    matchId_ = QUuid::createUuid().toString(QUuid::WithoutBraces);
-    matchName_ = QStringLiteral("Ván tập");
-
-    updateVolume();
-    audio_.setScene(true);
-    updateTheme();
-    refresh();
 }
-
 UI::~UI() {
     cancelSearch(cancel_);
     search_.waitForFinished();
@@ -323,21 +338,31 @@ void UI::perform(Event event) {
 // recalc status_ và redraw board_
 void UI::refresh() {
     startAI();
+    
+    // Lấy trạng thái review_ hoặc bàn cờ đang đánh hiện tại
+    const State& state = review_ >= 0 ? game_.stateAt(review_) : game_.state();
+    const bool live = atLiveBoard();
+    const bool scoring = (state.phase == Phase::ScoringReview);
+    const ScoreCheck check = (scoring && live) ? game_.checkScore() : ScoreCheck{};
+    const bool aiTurn = isAITurn();
+   
+    refreshStatus(state, live, aiTurn, check);
+    board_.setPosition(state.board, state.lastRow, state.lastCol); // vẽ lại trạng thái hiện tại
+    refreshButtons(state.phase, live, aiTurn, check.canDeclareWinner);
+    refreshHistory();
+}
+
+
+void UI::refreshStatus(const State& state, bool live, bool aiTurn, const ScoreCheck& check) {
+    const bool scoring = (state.phase == Phase::ScoringReview);
+    const bool finished = (state.phase == Phase::Finished);
     // Cập nhật tên ván và đánh dấu thay đổi chưa lưu.
     QString title = QStringLiteral("GoGame - %1").arg(matchName_);
     if (dirty_) title += QStringLiteral(" *");
     setWindowTitle(title);
 
-    // Lấy trạng thái review_ hoặc bàn cờ đang đánh hiện tại
-    const State& state = review_ >= 0 ? game_.stateAt(review_) : game_.state();
-    const bool live = atLiveBoard();
-    const bool playing = (state.phase == Phase::Playing);
-    const bool scoring = (state.phase == Phase::ScoringReview);
-    const bool finished = (state.phase == Phase::Finished);
-    const ScoreCheck check = (scoring && live) ? game_.checkScore() : ScoreCheck{};
-    // update heading và score trên status_
+     // update heading và score trên status_
     QString heading = QStringLiteral("Lượt ") + color(state.turn);
-    const bool aiTurn = isAITurn();
     if (aiTurn) heading += paused_ ? QStringLiteral(" (máy đang tạm dừng)")
                                    : QStringLiteral(" (máy đang nghĩ)");
     if (scoring) heading = QStringLiteral("Hai lượt bỏ liên tiếp - kiểm tra cuối ván");
@@ -378,19 +403,21 @@ void UI::refresh() {
         .arg(state.moveCount)
         .arg(state.capturedBlack)
         .arg(state.capturedWhite));
+}
 
-    // vẽ lại trạng thái hiện tại
-    board_.setPosition(state.board, state.lastRow, state.lastCol);
-
+void UI::refreshButtons(Phase phase, bool live, bool aiTurn, bool canFinalize) {
     // Bật/tắt các nút
-    pass_->setEnabled(live && playing && !aiTurn);
+    pass_->setEnabled(live && phase == Phase::Playing && !aiTurn);
     continueAI_->setVisible(aiTurn && paused_);
-    resign_->setEnabled(live && !finished);
-    resume_->setEnabled(live && scoring);
-    finalize_->setEnabled(live && scoring && check.canDeclareWinner);
+    resign_->setEnabled(live && phase != Phase::Finished);
+    resume_->setEnabled(live && phase == Phase::ScoringReview);
+    finalize_->setEnabled(canFinalize);
     undo_->setEnabled(live && game_.canUndo());
     redo_->setEnabled(live && game_.canRedo());
     live_->setEnabled(!live);
+}
+
+void UI::refreshHistory() {
 
     // cập nhật thanh history_
     QSignalBlocker block(history_);
@@ -398,16 +425,14 @@ void UI::refresh() {
     QListWidgetItem* initial = new QListWidgetItem(QStringLiteral("Bắt đầu"), history_);
     initial->setData(Qt::UserRole, 0);
     for (int i = 0; i < game_.end(); ++i) {
-        QString text = historyText(game_.record()[i], game_.stateAt(i + 1), state.board.size);
+        QString text = historyText(game_.record()[i], game_.stateAt(i + 1), game_.board().size);
         if (i >= game_.cursor()) text += QStringLiteral(" [Redo]");
         QListWidgetItem* item = new QListWidgetItem(text, history_);
         item->setData(Qt::UserRole, i + 1);
     }
-    history_->setCurrentRow(live ? game_.cursor() : review_);
+    history_->setCurrentRow(atLiveBoard() ? game_.cursor() : review_);
     history_->scrollToItem(history_->currentItem(), QAbstractItemView::EnsureVisible);
 }
-
-
 bool UI::confirmDiscard() {
     if (!dirty_) return true;
     return QMessageBox::warning(this, QStringLiteral("Ván chưa lưu"),

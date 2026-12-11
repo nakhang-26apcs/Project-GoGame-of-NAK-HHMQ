@@ -13,6 +13,7 @@
 #include "AI.h"
 #include "Audio.h"
 #include <QCheckBox>
+#include <QVBoxLayout>
 
 class UI : public QWidget {
 public:
@@ -69,8 +70,8 @@ private:
     void refresh();
     bool atLiveBoard() const;
     // Cập nhật trạng thái, nút bấm và lịch sử theo ván hiện tại hoặc vị trí xme lại
-    void refreshStatus();
-    void refreshButtons();
+    void refreshStatus(const State& state, bool live, bool aiTurn, const ScoreCheck& check);
+    void refreshButtons(Phase phase, bool live, bool aiTurn, bool canFinalize);
     void refreshHistory();
 };
 
