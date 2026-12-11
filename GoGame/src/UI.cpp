@@ -58,7 +58,14 @@ QString historyText(const Event& event, const State& after, int size) {
 UI::UI() {
     setWindowTitle(QStringLiteral("GoGame"));
     resize(900, 700);
-    QVBoxLayout* layout = new QVBoxLayout(this);
+    QVBoxLayout* root = new QVBoxLayout(this);
+    pages_ = new QStackedWidget;
+    root->addWidget(pages_);
+    createHome();  // Trang 0, Qt hiển thị trang được thêm đầu tiên.
+
+    QWidget* gamePage = new QWidget;
+    pages_->addWidget(gamePage);  // Trang 1.
+    QVBoxLayout* layout = new QVBoxLayout(gamePage);
     createSetup(layout);
     createActions(layout);
     createBoardArea(layout);
@@ -67,10 +74,41 @@ UI::UI() {
     matchName_ = QStringLiteral("Ván tập");
 
     updateVolume();
-    audio_.setScene(true);
+    audio_.setScene(false); // vì lúc mở app đang trong sảnh home, nên chưa có audio này
     updateTheme();
     refresh();
 }
+void UI::createHome() {
+    QWidget* homePage = new QWidget;
+    QVBoxLayout* layout = new QVBoxLayout(homePage);
+    layout->addStretch();
+    layout->addWidget(new QLabel(QStringLiteral("GoGame")), 0, Qt::AlignHCenter);
+
+    QHBoxLayout* row = new QHBoxLayout;
+    QPushButton* start = createButton(row, QStringLiteral("Ván mới"));
+    QPushButton* resume = createButton(row, QStringLiteral("Tiếp tục ván"));
+    QPushButton* load = createButton(row, QStringLiteral("Mở ván đã lưu"));
+    layout->addLayout(row);
+    layout->addStretch();
+    pages_->addWidget(homePage);
+
+    connect(start, &QPushButton::clicked, this, &UI::newGame);
+    connect(resume, &QPushButton::clicked, this, &UI::showGame);
+    connect(load, &QPushButton::clicked, this, &UI::loadMatch);
+}
+
+void UI::showGame() {
+    pages_->setCurrentIndex(1);
+    audio_.setScene(true);
+    refresh();
+}
+
+void UI::goHome() {
+    pages_->setCurrentIndex(0);
+    cancelSearch(cancel_);
+    audio_.setScene(false);
+}
+
 // Tạo combobox, checkbox, avatar và nút Lưu/Mở
 void UI::createSetup(QVBoxLayout* layout) {
     QHBoxLayout* setup = new QHBoxLayout;
@@ -85,6 +123,9 @@ void UI::createSetup(QVBoxLayout* layout) {
     setup->addWidget(handicap_);
     new_ = createButton(setup, QStringLiteral("Tạo ván"));
     setup->addStretch();
+
+    home_ = createButton(setup, QStringLiteral("Về sảnh"));
+
     save_ = createButton(setup, QStringLiteral("Lưu ván"));
     load_ = createButton(setup, QStringLiteral("Mở ván"));
     layout->addLayout(setup);
@@ -172,6 +213,7 @@ void UI::createBoardArea(QVBoxLayout* layout){
 
 // Kết nối các events, bao gồm cả đổi thêm, nhạc, hiệu ứng, các nút và lịch sử
 void UI::connectEvents() {
+    connect(home_, &QPushButton::clicked, this, &UI::goHome);
     auto updateSetup = [this] {
         const bool versusAI = mode_->currentData().toInt() == 1;
         human_->setEnabled(versusAI);
@@ -261,7 +303,7 @@ bool UI::isAITurn() const {
 }
 
 void UI::startAI() {
-    if (thinking_ || paused_ || !isAITurn()) return;
+    if (pages_->currentIndex() != 1 || thinking_ || paused_ || !isAITurn()) return;
     thinking_ = true;
     cancel_ = std::make_shared<std::atomic_bool>(false);
     /// Chụp bàn trên luồng UI. Luồng nền nhận dữ liệu riêng của lượt tìm.
@@ -303,7 +345,7 @@ void UI::newGame() {
     matchId_ = QUuid::createUuid().toString(QUuid::WithoutBraces);
     matchName_ = QStringLiteral("Ván tập");
     notice_.clear();
-    refresh();
+    showGame();
     audio_.play("hieu_ung_bat_dau_van");
 }
 
@@ -487,7 +529,7 @@ void UI::loadMatch() {
     human_->setCurrentIndex(human_->findData(options_.human));
     difficulty_->setCurrentIndex(difficulty_->findData(options_.difficulty));
     notice_.setText(QStringLiteral("Đã mở %1").arg(matchName_));
-    refresh();
+    showGame();
 }
 
 void UI::updateTheme() {
