@@ -16,7 +16,9 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QUuid>
-
+#include <QDialog>
+#include <QFormLayout>
+#include <QStringList>
 namespace {
 void cancelSearch(const std::shared_ptr<std::atomic_bool>& flag) {
     if (flag) flag->store(true);
@@ -27,9 +29,9 @@ QString color(int value) {
 
 QString moveError(Error error) {
     switch (error) {
-        case Error::Occupied: return QStringLiteral("Giao điểm đã có quân.");
-        case Error::Suicide: return QStringLiteral("Tự sát! Nước này khiến nhóm quân của bạn hết khí.");
-        case Error::Superko: return QStringLiteral("Nước này lặp lại thế cờ đã xuất hiện trong trận.");
+        case Error::Occupied: return QStringLiteral("Occupied: Giao điểm đã có quân.");
+        case Error::Suicide: return QStringLiteral("Suicide: Tự sát! Nước này khiến nhóm quân của bạn hết khí.");
+        case Error::Superko: return QStringLiteral("Superko: Nước này lặp lại thế cờ đã xuất hiện trong trận.");
         default: return QStringLiteral("Thao tác không hợp lệ");
     }
 }
@@ -88,13 +90,16 @@ void UI::createHome() {
     QPushButton* start = createButton(row, QStringLiteral("Ván mới"));
     QPushButton* resume = createButton(row, QStringLiteral("Tiếp tục ván"));
     QPushButton* load = createButton(row, QStringLiteral("Mở ván đã lưu"));
+    QPushButton* exit = createButton(row, QStringLiteral("Thoát"));
+    
     layout->addLayout(row);
     layout->addStretch();
     pages_->addWidget(homePage);
-
+    
     connect(start, &QPushButton::clicked, this, &UI::newGame);
     connect(resume, &QPushButton::clicked, this, &UI::showGame);
     connect(load, &QPushButton::clicked, this, &UI::loadMatch);
+    connect(exit, &QPushButton::clicked, this, &QWidget::close);
 }
 
 void UI::showGame() {
@@ -122,6 +127,7 @@ void UI::createSetup(QVBoxLayout* layout) {
     setup->addWidget(new QLabel(QStringLiteral("Chấp")));
     setup->addWidget(handicap_);
     new_ = createButton(setup, QStringLiteral("Tạo ván"));
+    reset_ = createButton(setup, QStringLiteral("Reset ván"));
     setup->addStretch();
 
     home_ = createButton(setup, QStringLiteral("Về sảnh"));
@@ -151,21 +157,60 @@ void UI::createSetup(QVBoxLayout* layout) {
     layout->addLayout(players);
 
     QHBoxLayout* appearance = new QHBoxLayout;
-    theme_ = new QComboBox;
-    theme_->addItems({QStringLiteral("Classic"), QStringLiteral("Naruto"), QStringLiteral("Batman")});
-    music_ = new QCheckBox(QStringLiteral("Nhạc nền"));
-    effects_ = new QCheckBox(QStringLiteral("Hiệu ứng"));
-    effects_->setChecked(true);
-    appearance->addWidget(new QLabel(QStringLiteral("Giao diện")));
-    appearance->addWidget(theme_);
-    appearance->addWidget(music_);
-    appearance->addWidget(effects_);
+    createSettings(appearance);
     appearance->addStretch();
     blackAvatar_.setToolTip(QStringLiteral("Đen"));
     whiteAvatar_.setToolTip(QStringLiteral("Trắng"));
     appearance->addWidget(&blackAvatar_);
     appearance->addWidget(&whiteAvatar_);
     layout->addLayout(appearance);
+}
+void UI::createSettings(QHBoxLayout* row) {
+    QPushButton* button = createButton(row, QStringLiteral("Cài đặt"));
+    QDialog* settings = new QDialog(this);
+    settings->setWindowTitle(QStringLiteral("Cài đặt"));
+    QFormLayout* form = new QFormLayout(settings);
+    const QStringList themes{QStringLiteral("Classic"), QStringLiteral("Naruto"),
+                             QStringLiteral("Batman")};
+
+    theme_ = new QComboBox;
+    stoneTheme_ = new QComboBox;
+    QComboBox* soundTheme = new QComboBox;
+    QComboBox* musicTheme = new QComboBox;
+    for (QComboBox* choice : {theme_, stoneTheme_, soundTheme, musicTheme}) {
+        choice->addItems(themes);
+    }
+
+    appearancePreset_ = new QComboBox;
+    appearancePreset_->addItem(QStringLiteral("Cổ điển"), 0);
+    appearancePreset_->addItem(QStringLiteral("Naruto"), 1);
+    appearancePreset_->addItem(QStringLiteral("Batman"), 2);
+    appearancePreset_->addItem(QStringLiteral("Tùy chỉnh"), -1);
+    form->addRow(QStringLiteral("Bộ giao diện"), appearancePreset_);
+
+    form->addRow(QStringLiteral("Mặt bàn"), theme_);
+    form->addRow(QStringLiteral("Kiểu quân"), stoneTheme_);
+    form->addRow(QStringLiteral("Bộ hiệu ứng"), soundTheme);
+    form->addRow(QStringLiteral("Bộ nhạc"), musicTheme);
+
+    music_ = new QCheckBox(QStringLiteral("Bật nhạc nền"));
+    effects_ = new QCheckBox(QStringLiteral("Bật hiệu ứng"));
+    effects_->setChecked(true);
+    musicVolume_ = new QSlider(Qt::Horizontal);
+    effectsVolume_ = new QSlider(Qt::Horizontal);
+    musicVolume_->setRange(0, 100);
+    effectsVolume_->setRange(0, 100);
+    musicVolume_->setValue(20);
+    effectsVolume_->setValue(65);
+    form->addRow(music_, musicVolume_);
+    form->addRow(effects_, effectsVolume_);
+
+    QPushButton* close = new QPushButton(QStringLiteral("Đóng"));
+    form->addRow(close);
+    connect(button, &QPushButton::clicked, settings, &QDialog::open);
+    connect(close, &QPushButton::clicked, settings, &QDialog::accept);
+    connect(soundTheme, &QComboBox::currentIndexChanged, &audio_, &Audio::setTheme);
+    connect(musicTheme, &QComboBox::currentIndexChanged, &audio_, &Audio::setMusicTheme);
 }
 
 //Tạo các nút hành động
@@ -226,10 +271,16 @@ void UI::connectEvents() {
         if (isAITurn()) return;
         perform({Action::Place, row, col, game_.turn()});
     };
-    
+    connect(appearancePreset_, &QComboBox::currentIndexChanged, this, &UI::updateTheme);
+
     connect(theme_, &QComboBox::currentIndexChanged, this, &UI::updateTheme);
     connect(music_, &QCheckBox::toggled, this, &UI::updateVolume);
     connect(effects_, &QCheckBox::toggled, this, &UI::updateVolume);
+
+    connect(stoneTheme_, &QComboBox::currentIndexChanged, this, &UI::updateTheme);
+    connect(musicVolume_, &QSlider::valueChanged, this, &UI::updateVolume);
+    connect(effectsVolume_, &QSlider::valueChanged, this, &UI::updateVolume);
+
     connect(&search_, &QFutureWatcher<AIResult>::finished, this, &UI::finishAI);
     connect(continueAI_, &QPushButton::clicked, this, [this] {
         paused_ = false;
@@ -242,6 +293,8 @@ void UI::connectEvents() {
         handicap_->setMaximum(sizeChoice_->currentData().toInt() == 9 ? 5 : 9);
     });
     connect(new_, &QPushButton::clicked, this, &UI::newGame);
+    connect(reset_, &QPushButton::clicked, this, &UI::resetGame);
+
     connect(pass_, &QPushButton::clicked, this, [this] {
         if (isAITurn()) return;
         perform({Action::Pass, -1, -1, game_.turn()});
@@ -348,7 +401,16 @@ void UI::newGame() {
     showGame();
     audio_.play("hieu_ung_bat_dau_van");
 }
-
+void UI::resetGame() {
+    if (!confirmDiscard()) return;
+    cancelSearch(cancel_);
+    paused_ = false;
+    game_.reset();
+    review_ = -1;
+    dirty_ = true;
+    notice_.setText(QStringLiteral("Đã đặt lại ván."));
+    refresh();
+}
 void UI::perform(Event event) {
     if (!atLiveBoard()) {
         notice_.setText(QStringLiteral("Đang xem lại.  Bấm 'Hiện tại' để tiếp tục."));
@@ -373,6 +435,12 @@ void UI::perform(Event event) {
     }
     dirty_ = true;
     notice_.clear();
+    if (event.action == Action::Place && game_.lastCaptured() > 0) {
+        notice_.setText(QStringLiteral("%1 bắt %2 quân.")
+                            .arg(color(event.color))
+                            .arg(game_.lastCaptured()));
+    }
+
     playMoveSound(event.action);
     refresh();
 }
@@ -533,17 +601,24 @@ void UI::loadMatch() {
 }
 
 void UI::updateTheme() {
-    int theme = theme_->currentIndex();
-    board_.setTheme(theme);
-    blackAvatar_.setPixmap(themeImage(theme, "avatar_black").scaled(36, 36, Qt::KeepAspectRatio, Qt::SmoothTransformation));
-    whiteAvatar_.setPixmap(themeImage(theme, "avatar_white").scaled(36, 36, Qt::KeepAspectRatio, Qt::SmoothTransformation));
-    audio_.setTheme(theme);
+    const int preset = appearancePreset_->currentData().toInt();
+    const bool custom = preset == -1;
+    theme_->setEnabled(custom);
+    stoneTheme_->setEnabled(custom);
+
+    const int boardTheme = custom ? theme_->currentIndex() : preset;
+    const int stones = custom ? stoneTheme_->currentIndex() : preset;
+    board_.setTheme(boardTheme, stones);
+    blackAvatar_.setPixmap(themeImage(stones, "avatar_black")
+        .scaled(36, 36, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    whiteAvatar_.setPixmap(themeImage(stones, "avatar_white")
+        .scaled(36, 36, Qt::KeepAspectRatio, Qt::SmoothTransformation));
 }
 
 void UI::updateVolume() {
-    audio_.setVolume(music_->isChecked() ? 20 : 0, effects_->isChecked() ? 65 : 0);
+    audio_.setVolume(music_->isChecked() ? musicVolume_->value() : 0,
+                     effects_->isChecked() ? effectsVolume_->value() : 0);
 }
-
 void UI::playMoveSound(Action action) {
     if (action == Action::Place) {
         audio_.play(game_.lastCaptured() ? "hieu_ung_bat_quan" : "hieu_ung_dat_quan");

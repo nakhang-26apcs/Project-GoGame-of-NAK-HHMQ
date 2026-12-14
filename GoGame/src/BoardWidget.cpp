@@ -9,12 +9,12 @@ BoardWidget::BoardWidget(QWidget* parent) : QWidget(parent) {
     setMinimumSize(300, 300);
 }
 
-void BoardWidget::setTheme(int theme) {
-    theme_ = theme;
-    wood_ = themeImage(theme, "board");
-    black_ = themeImage(theme, "black");
-    white_ = themeImage(theme, "white");
-    lastMove_ = themeImage(theme, "danh_dau_nuoc_vua_di.svg");
+void BoardWidget::setTheme(int boardTheme, int stoneTheme) {
+    theme_ = boardTheme;
+    wood_ = themeImage(boardTheme, "board");
+    black_ = themeImage(stoneTheme, "black");
+    white_ = themeImage(stoneTheme, "white");
+    lastMove_ = themeImage(stoneTheme, "danh_dau_nuoc_vua_di.svg");
     update();
 }
 

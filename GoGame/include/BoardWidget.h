@@ -9,7 +9,7 @@
 class BoardWidget : public QWidget {
 public:
     explicit BoardWidget(QWidget* parent = nullptr);
-    void setTheme(int theme);
+    void setTheme(int boardTheme, int stoneTheme);
     void setPosition(const Board& board, int lastRow = -1, int lastCol = -1);
     std::function<void(int row, int col)> onIntersection;
 

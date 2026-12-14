@@ -12,9 +12,11 @@ void Audio::setTheme(int theme) {
     theme_ = theme;
     for (QSoundEffect* effect: effects_) delete effect;
     effects_.clear();
+}
+void Audio::setMusicTheme(int theme) {
+    musicTheme_ = theme;
     updateMusic();
 }
-
 void Audio::setScene(bool playing) {
     playing_ = playing;
     updateMusic();
@@ -30,7 +32,7 @@ void Audio::setVolume(int music, int effects) {
 
 void Audio::updateMusic() {
     QString name = playing_ ? "nhac_nen_khi_choi" : "nhac_nen_sanh";
-    QString path = soundPath(theme_, name);
+    QString path = soundPath(musicTheme_, name);
     QUrl source = path.isEmpty() ? QUrl() : QUrl::fromLocalFile(path);
     if (music_.source() != source) {
         music_.stop();

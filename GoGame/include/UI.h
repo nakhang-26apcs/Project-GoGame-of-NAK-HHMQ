@@ -14,7 +14,9 @@
 #include "Audio.h"
 #include <QCheckBox>
 #include <QVBoxLayout>
-
+#include <QStackedWidget>
+#include <QSlider>
+#include <QHBoxLayout>
 class UI : public QWidget {
 public:
     UI();
@@ -35,6 +37,7 @@ private:
     QComboBox* sizeChoice_;
     QSpinBox* handicap_;
     QPushButton *new_, *pass_, *resume_, *resign_;
+    QPushButton* reset_;
 
     QListWidget *history_;
     QPushButton *undo_, *redo_, *live_, *finalize_;
@@ -58,7 +61,14 @@ private:
     void finishAI();
 
     Audio audio_;
+
     QComboBox* theme_;
+    QComboBox* stoneTheme_;
+    QComboBox* appearancePreset_;
+    
+    QSlider *musicVolume_, *effectsVolume_;
+    void createSettings(QHBoxLayout* row);
+    
     QCheckBox *music_, *effects_;
     QLabel blackAvatar_, whiteAvatar_;
     void updateTheme();
@@ -66,6 +76,7 @@ private:
     void playMoveSound(Action action);
 
     void newGame();
+    void resetGame();
     void perform(Event event);
     void refresh();
     bool atLiveBoard() const;
@@ -73,6 +84,14 @@ private:
     void refreshStatus(const State& state, bool live, bool aiTurn, const ScoreCheck& check);
     void refreshButtons(Phase phase, bool live, bool aiTurn, bool canFinalize);
     void refreshHistory();
+
+    // Home menu
+    void createHome();
+    void showGame();
+    void goHome();
+
+    QStackedWidget* pages_;
+    QPushButton* home_;
 };
 
 #endif
