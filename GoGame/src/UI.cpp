@@ -820,13 +820,13 @@ bool UI::saveMatch() {
 void UI::loadMatch() {
     const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("Mở ván"), {}, "Go match (*.json)");
     if (path.isEmpty()) return;
+    if (!confirmDiscard()) return;
     SavedMatch candidate;
     QString error;
     if (!LoadMatch(path, candidate, error)) {
         QMessageBox::warning(this, QStringLiteral("Không mở được ván"), error);
         return;
     }
-    if (!confirmDiscard()) return;
     cancelSearch(cancel_);
     options_ = candidate.options;
     paused_ = candidate.aiPaused;
