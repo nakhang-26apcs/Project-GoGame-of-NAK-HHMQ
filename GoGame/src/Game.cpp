@@ -4,7 +4,7 @@
 #include <queue>
 #include <set>
 #include <stdexcept>
-#include <cstdlib>
+#include <utility>
 
 namespace {
 /// Trả về màu quân đối phương (Đen <-> Trắng).
@@ -405,14 +405,21 @@ bool Game::resign(int color) {
     return true;
 }
 
-/// Chốt điểm chính thức và kết thúc ván đấu.
+/// Chỉ chốt ván sau hai lượt bỏ và khi đã xác định được bên thắng.
 bool Game::completeScore() {
-    if (phase() != Phase::ScoringReview && phase() != Phase::Playing) return false;
+    if (phase() != Phase::ScoringReview) return false;
+    const ScoreCheck check = checkScore();
+    if (!check.canDeclareWinner) return false;
+
+    commitScore(check.score);
+    return true;
+}
+
+void Game::commitScore(const Score& score) {
     State next = state();
-    next.finalScore = countArea(next.board, komi2_);
+    next.finalScore = score;
     next.phase = Phase::Finished;
     commit({Action::ScoreCompleted, -1, -1, EMPTY, 0}, next);
-    return true;
 }
 
 /// Kiểm tra xem có thể hoàn tác (Undo) nước đi trước đó hay không.
@@ -463,7 +470,7 @@ bool Game::redo() {
     return true;
 }
 
-/// Kiểm tra điểm số hiện tại theo luật Trung Quốc và đánh giá xem đã thể kết luận người thắng hay chưa.
+/// Tính điểm diện tích trên bàn thật và kiểm tra xem có thể kết luận người thắng hay chưa.
 ScoreCheck Game::checkScore() const {
     ScoreCheck result;
     result.score = countArea(board(), komi2_);
@@ -472,17 +479,24 @@ ScoreCheck Game::checkScore() const {
     result.hasUnresolvedGroups = (result.analysis.unresolvedGroups > 0);
     result.currentLeader = result.score.winner();
 
-    /// Chỉ công bố người chiến thắng chính thức khi thỏa mãn đồng thời 4 điều kiện:
-    /// 1. Bàn cờ không trống.
-    /// 2. Không còn nhóm quân nào chưa rõ sống/chết (unresolvedGroups == 0).
-    /// 3. Chênh lệch điểm hiện tại lớn hơn tổng số giao điểm trống trung lập (neutral).
-    
-    const int lead2 = std::abs(result.score.black2() - result.score.white2());
-    const int neutral2 = 2 * result.score.neutral;
+    const int leader = result.currentLeader;
+    if (result.boardEmpty || leader == EMPTY) return result;
 
-    result.canDeclareWinner = !result.boardEmpty
-                            && !result.hasUnresolvedGroups
-                            && lead2 > neutral2;
+    // Chỉ trên bản sao, giả sử các nhóm chưa rõ của bên dẫn đều chết và đối thủ giữ hết quân.
+    Board worstBoard = board();
+    for (int r = 0; r < worstBoard.size; ++r) {
+        for (int c = 0; c < worstBoard.size; ++c) {
+            if (worstBoard.at(r, c) == leader && result.analysis.labels[r][c] == 2) {
+                worstBoard.set(r, c, EMPTY);
+            }
+        }
+    }
+
+    // Bỏ quân có thể làm đất đổi chủ. Tính lại rồi cho đối thủ cả phần trung lập còn lại.
+    const Score worst = countArea(worstBoard, komi2_);
+    const int leader2 = leader == BLACK ? worst.black2() : worst.white2();
+    const int trailing2 = leader == BLACK ? worst.white2() : worst.black2();
+    result.canDeclareWinner = leader2 > trailing2 + 2 * worst.neutral;
     return result;
 }
 
@@ -499,7 +513,12 @@ bool Game::restoreRecord(const std::vector<Event>& record, int cursor) {
         case Action::Pass: ok = restored.pass(); break;
         case Action::Resume: ok = restored.resume(); break;
         case Action::Resign: ok = restored.resign(event.color); break;
-        case Action::ScoreCompleted: ok = restored.completeScore(); break;
+        case Action::ScoreCompleted:
+            // Phát lại kết quả đã lưu, kể cả ván cũ từng cho phép chốt khi đang chơi.
+            if (restored.phase() == Phase::Finished) return false;
+            restored.commitScore(countArea(restored.board(), restored.komi2()));
+            ok = true;
+            break;
         }
         if (!ok) return false;
         const Event& actual = restored.record().back();

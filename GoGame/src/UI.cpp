@@ -229,7 +229,14 @@ void UI::showRules() {
             <li>Trắng được cộng điểm bù. Số quân đã bắt được hiển thị trong trận và không cộng thêm vào điểm diện tích.</li>
         </ul>
         <p>Ví dụ, Đen có 40 quân và 30 điểm vùng trống thì được 70 điểm. Trắng có 35 quân, 30 điểm vùng trống và 6,5 điểm bù thì được 71,5 điểm.</p>
-        <p>Sau hai lượt bỏ liên tiếp, game <b>tự chốt điểm</b> nếu bàn có quân, các nhóm đều được xác định là sống và chênh lệch điểm lớn hơn số ô trung lập. Nếu chưa đủ điều kiện, xem điểm tạm tính và chọn <b>Chơi tiếp</b> để giải quyết các nhóm chưa rõ. Một nhóm chưa xác định vẫn có thể sống. Nếu một bên <b>Đầu hàng</b>, bên còn lại thắng ngay.</p>
+        <p><b>Khi nào ván đấu tự kết thúc?</b> Sau hai lượt bỏ liên tiếp, game có thể chốt điểm dù còn nhóm chưa rõ sống chết. Nếu bàn có quân và một bên đang dẫn, game xét trường hợp bất lợi nhất cho bên đó.</p>
+        <ol>
+            <li>Trên một bản sao của bàn cờ, game bỏ tất cả các nhóm chưa rõ sống chết của bên dẫn và giữ mọi quân của đối thủ.</li>
+            <li>Game tính lại diện tích vì các vùng đất có thể đổi chủ, rồi cộng mọi ô còn trung lập cho đối thủ.</li>
+        </ol>
+        <p>Nếu bên dẫn <b>vẫn hơn điểm</b>, game tự chốt ván và ghi điểm theo bàn cờ thực tế. Nếu hai bên còn có thể hòa hoặc bên kia có thể thắng, hãy chọn <b>Chơi tiếp</b> để phân định.</p>
+        <p>Ví dụ, Trắng dẫn 7,5 điểm, chỉ Đen còn nhóm chưa rõ và bàn còn 2 ô trung lập. Dù Đen giữ mọi quân và nhận cả 2 ô, Trắng vẫn hơn 5,5 điểm nên ván đấu kết thúc.</p>
+        <p>Nếu một bên <b>Đầu hàng</b>, bên còn lại thắng ngay.</p>
 
         <h3>7. Xem lại và hoàn tác</h3>
         <p>Bấm một mốc trong lịch sử để xem lại bàn ở thời điểm đó. Nút <b>Về hiện tại</b> quay về ván đang chơi. <b>Hoàn tác</b> lùi một nước đặt hoặc bỏ lượt, <b>Làm lại</b> khôi phục nước đó. Nếu đi một nước mới sau khi hoàn tác, game bỏ nhánh làm lại cũ và chỉ dùng nhánh đang chơi để kiểm tra Superko.</p>
@@ -409,9 +416,9 @@ void UI::createBoardArea(QVBoxLayout* layout){
 
     //decor status_
     status_.ensurePolished();
-    status_.setWordWrap(true);
-    status_.setFixedHeight(4 * status_.fontMetrics().lineSpacing() + 16);
+    status_.setMinimumHeight(4 * status_.fontMetrics().lineSpacing() + 16);
     status_.setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    status_.setWordWrap(true);
     layout->addWidget(&status_);
 
     //decor board_
@@ -642,9 +649,7 @@ void UI::perform(Event event) {
             ok = game_.resign(event.color);
             if (ok) cancelSearch(cancel_);
             break;
-        case Action::ScoreCompleted:
-            ok = (game_.phase() == Phase::ScoringReview && game_.checkScore().canDeclareWinner && game_.completeScore());
-            break;
+        case Action::ScoreCompleted: ok = game_.completeScore(); break;
     }
     if (!ok) {
         notice_.setText(moveError(event.action == Action::Place ? game_.lastError() : Error::NotPlaying));
@@ -658,11 +663,11 @@ void UI::perform(Event event) {
                             .arg(game_.lastCaptured()));
     }
 
-    // Dùng lại điều kiện chốt của Game ngay sau lượt bỏ thứ hai.
-    if (event.action == Action::Pass && game_.phase() == Phase::ScoringReview
-        && game_.checkScore().canDeclareWinner && game_.completeScore()) {
+    // Game chỉ cho phép chốt khi đã có hai lượt bỏ liên tiếp.
+    if (event.action == Action::Pass && game_.completeScore()) {
         event.action = Action::ScoreCompleted;
-        notice_.setText("Hai bên đã bỏ lượt. Ván đấu đã tự chốt điểm.");
+        notice_.setText(QStringLiteral("Đã tự chốt sau hai lượt bỏ. %1 vẫn thắng trong trường hợp bất lợi nhất.")
+                            .arg(color(game_.finalScore().winner())));
     }
 
     playMoveSound(event.action);
@@ -713,26 +718,23 @@ void UI::refreshStatus(const State& state, bool live, bool aiTurn, const ScoreCh
         const Score score = !scoring ? state.finalScore
             : live ? check.score : countArea(state.board, game_.komi2());
         heading += QStringLiteral("\nĐiểm %1 - Đen %2 / Trắng %3")
-            .arg(scoring ? QStringLiteral("tạm tính") : QStringLiteral("số"))
+            .arg(scoring ? QStringLiteral("tạm tính") : QStringLiteral("trên bàn"))
             .arg(score.black2() / 2.0)
             .arg(score.white2() / 2.0);
         if (scoring && live) {
-            if (score.neutral > 0) {
-                heading += QStringLiteral("\nÔ trung lập: %1").arg(score.neutral);
+            if (check.hasUnresolvedGroups || score.neutral > 0) {
+                heading += QStringLiteral("\nNhóm chưa rõ: %1 · Ô trung lập: %2")
+                    .arg(check.analysis.unresolvedGroups).arg(score.neutral);
             }
-            if (check.canDeclareWinner && score.neutral > 0) {
-                heading += QStringLiteral(" - đủ chênh lệch để chốt điểm");
-            } else if (!check.canDeclareWinner) {
-                QString reason;
-                if (check.boardEmpty) reason = QStringLiteral("bàn cờ đang trống");
-                else if (check.hasUnresolvedGroups) {
-                    reason = QStringLiteral("%1 nhóm chưa rõ").arg(check.analysis.unresolvedGroups);
-                } else if (check.currentLeader == EMPTY) {
-                    reason = QStringLiteral("điểm hai bên đang hòa");
-                } else {
-                    reason = QStringLiteral("các ô trung lập vẫn có thể ảnh hưởng kết quả");
-                }
-                heading += QStringLiteral("\nChưa thể chốt điểm: %1").arg(reason);
+            if (check.canDeclareWinner) {
+                heading += QStringLiteral("\n%1 chắc chắn thắng. Bạn có thể chốt điểm.")
+                    .arg(color(check.currentLeader));
+            } else if (check.boardEmpty) {
+                heading += QStringLiteral("\nBàn đang trống. Chọn “Chơi tiếp” để đặt quân.");
+            } else if (check.currentLeader == EMPTY) {
+                heading += QStringLiteral("\nHai bên đang hòa. Chọn “Chơi tiếp” để phân định.");
+            } else {
+                heading += QStringLiteral("\nChưa thể chốt điểm vì kết quả còn có thể thay đổi. Chọn “Chơi tiếp”.");
             }
         }
     }

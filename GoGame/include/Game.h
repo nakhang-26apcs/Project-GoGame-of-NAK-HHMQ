@@ -60,7 +60,7 @@ struct ScoreCheck {
     Analysis analysis;
     bool boardEmpty = false;
     bool hasUnresolvedGroups = false;   /// Còn nhóm quân chưa chứng minh được sống/chết.
-    bool canDeclareWinner = false;      /// Chỉ bằng true khi mọi vùng/nhóm đã rõ và tìm được người thắng.
+    bool canDeclareWinner = false;      /// Bên dẫn vẫn thắng khi tính bất lợi nhất cho họ.
     int currentLeader = EMPTY;          /// Bên đang dẫn trước tạm thời theo điểm hiện tại.
 };
 
@@ -145,6 +145,7 @@ public:
 
 private:
     void commit(const Event& event, const State& nextState);
+    void commitScore(const Score& score);
 
     int size_ = 9;
     int handicap_ = 0;
