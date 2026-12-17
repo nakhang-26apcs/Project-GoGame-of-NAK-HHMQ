@@ -152,7 +152,7 @@ AIResult chooseMove(const SearchInput& input, int difficulty, unsigned seed, Bud
     if (budget.stop() || difficulty == 0 || result.move.action == Action::Pass) return result;
 
     const bool hard = difficulty == 2;
-    const int maxDepth = hard ? 4 : 2;
+    const int maxDepth = hard ? 5 : 2;
     Search search{{}, budget, hard};
     search.history.reserve(input.history.size() + maxDepth);
     for (const Board& previous : input.history) {
