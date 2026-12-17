@@ -25,6 +25,7 @@
 #include <QTimer>
 #include <QTextBrowser>
 #include <algorithm>
+#include <QShortcut>
 
 namespace {
 void cancelSearch(const std::shared_ptr<std::atomic_bool>& flag) {
@@ -349,8 +350,8 @@ void UI::createSettings() {
     effectsVolume_ = new QSlider(Qt::Horizontal);
     musicVolume_->setRange(0, 100);
     effectsVolume_->setRange(0, 100);
-    musicVolume_->setValue(20);
-    effectsVolume_->setValue(65);
+    musicVolume_->setValue(prefs_.value("musicVolume", 20).toInt());
+    effectsVolume_->setValue(prefs_.value("effectsVolume", 65).toInt());
     form->addRow(music_, musicVolume_);
     form->addRow(effects_, effectsVolume_);
 
@@ -374,6 +375,35 @@ void UI::createSettings() {
     connect(close, &QPushButton::clicked, settings_, &QDialog::accept);
     connect(soundTheme, &QComboBox::currentIndexChanged, &audio_, &Audio::setTheme);
     connect(musicTheme, &QComboBox::currentIndexChanged, &audio_, &Audio::setMusicTheme);
+
+
+    // để lại mặc định, sau đó mới load từ setting được lưu
+    appearancePreset_->setCurrentIndex(prefs_.value("preset", 0).toInt());
+    theme_->setCurrentIndex(prefs_.value("board", 0).toInt());
+    stoneTheme_->setCurrentIndex(prefs_.value("stones", 0).toInt());
+    music_->setChecked(prefs_.value("music", false).toBool());
+    effects_->setChecked(prefs_.value("effects", true).toBool());
+    placeSound_->setChecked(prefs_.value("place", true).toBool());
+    captureSound_->setChecked(prefs_.value("capture", true).toBool());
+    scoreSound_->setChecked(prefs_.value("score", true).toBool());
+    audio_.setVolume(0, 0); // Tránh phát nhạc trong lúc đổi bộ âm thanh.
+    soundTheme->setCurrentIndex(prefs_.value("soundTheme", 0).toInt());
+    musicTheme->setCurrentIndex(prefs_.value("musicTheme", 0).toInt());
+
+    connect(settings_, &QDialog::finished, this, [this, soundTheme, musicTheme] {
+        prefs_.setValue("preset", appearancePreset_->currentIndex());
+        prefs_.setValue("board", theme_->currentIndex());
+        prefs_.setValue("stones", stoneTheme_->currentIndex());
+        prefs_.setValue("soundTheme", soundTheme->currentIndex());
+        prefs_.setValue("musicTheme", musicTheme->currentIndex());
+        prefs_.setValue("music", music_->isChecked());
+        prefs_.setValue("effects", effects_->isChecked());
+        prefs_.setValue("musicVolume", musicVolume_->value());
+        prefs_.setValue("effectsVolume", effectsVolume_->value());
+        prefs_.setValue("place", placeSound_->isChecked());
+        prefs_.setValue("capture", captureSound_->isChecked());
+        prefs_.setValue("score", scoreSound_->isChecked());
+    });
 }
 
 //Tạo các nút hành động
@@ -458,7 +488,17 @@ void UI::createBoardArea(QVBoxLayout* layout){
     history_->setFlow(QListView::LeftToRight);
     history_->setWrapping(false);
     history_->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
-    layout->addWidget(history_);
+    coord_.setPlaceholderText("Nhấn T để nhập");
+    coord_.setToolTip("Nhập tọa độ, ví dụ C7, rồi nhấn Enter.");
+    coord_.setFixedWidth(150);
+    coord_.setAlignment(Qt::AlignCenter);
+    coord_.setStyleSheet("background: #ffebc5; color: #30251b; padding: 7px;"
+                         "border-radius: 5px; placeholder-text-color: #705538;");
+
+    QHBoxLayout* bottom = new QHBoxLayout;
+    bottom->addWidget(history_, 1);
+    bottom->addWidget(&coord_);
+    layout->addLayout(bottom);
 }
 
 // Kết nối các events, bao gồm cả đổi thêm, nhạc, hiệu ứng, các nút và lịch sử
@@ -475,6 +515,24 @@ void UI::connectEvents() {
         if (isAITurn() || game_.phase() != Phase::Playing) return;
         perform({Action::Place, row, col, game_.turn()});
     };
+    // Thêm tính năng nhập tọa độ bằng bàn phím
+    new QShortcut(QKeySequence("T"), &coord_, [this] {
+        if (!coord_.isReadOnly()) coord_.setFocus();
+    });
+    connect(&coord_, &QLineEdit::returnPressed, this, [this] {
+        if (coord_.isReadOnly()) return;
+
+        const std::string text = coord_.text().trimmed().toStdString();
+        coord_.clear();
+        coord_.clearFocus();
+
+        int row, col;
+        if (!parseCoord(text, game_.board().size, row, col)) {
+            notice_.setText("Tọa độ không hợp lệ. Ví dụ C7.");
+            return;
+        }
+        board_.onIntersection(row, col);
+    });
     connect(appearancePreset_, &QComboBox::currentIndexChanged, this, &UI::updateTheme);
 
     connect(theme_, &QComboBox::currentIndexChanged, this, &UI::updateTheme);
@@ -753,6 +811,8 @@ void UI::refreshStatus(const State& state, bool live, bool aiTurn, const ScoreCh
 void UI::refreshButtons(Phase phase, bool live, bool aiTurn, bool canFinalize) {
     // Bật/tắt các nút
     pass_->setEnabled(live && phase == Phase::Playing && !aiTurn);
+    coord_.clear();
+    coord_.setReadOnly(!(live && phase == Phase::Playing && !aiTurn));
     continueAI_->setVisible(aiTurn && paused_);
     resign_->setEnabled(live && phase != Phase::Finished);
     resume_->setVisible(live && phase == Phase::ScoringReview);

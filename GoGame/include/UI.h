@@ -18,7 +18,8 @@
 #include <QSlider>
 #include <QHBoxLayout>
 #include <QDialog>
-
+#include <QLineEdit>
+#include <QSettings>
 class Avatar;
 
 class UI : public QWidget {
@@ -44,6 +45,8 @@ private:
     QSpinBox* handicap_;
     QPushButton *pass_, *resume_, *resign_;
     QDialog *setup_, *settings_;
+    QLineEdit coord_;
+    QSettings prefs_{QSettings::IniFormat, QSettings::UserScope, "GoGame"};
 
     QListWidget *history_;
     QPushButton *undo_, *redo_, *live_, *finalize_;
