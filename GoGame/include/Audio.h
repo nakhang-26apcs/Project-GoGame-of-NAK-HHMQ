@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QSoundEffect>
 #include <QMap>
+#include <QList>
 
 class Audio : public QObject {
 public:
@@ -12,12 +13,14 @@ public:
     void setScene(bool playing);
     void setVolume(int music, int effects);
     void play(const QString& name);
-    private:
+
+private:
     int theme_ = 0, musicVolume_ = 20, soundVolume_ = 65;
     bool playing_ = false;
     int musicTheme_ = 0;
     QSoundEffect music_;
-    QMap<QString, QSoundEffect*> effects_;
+    QMap<QString, QList<QSoundEffect*>> effects_;
+    void loadEffect(const QString& name, int count);
     void updateMusic();
 };
 #endif

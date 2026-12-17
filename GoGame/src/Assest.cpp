@@ -1,6 +1,8 @@
 #include "Assets.h"
-#include <QFile>
+#include <QBitmap>
 #include <QCoreApplication>
+#include <QFile>
+#include <QRegion>
 
 QString themeName(int theme) {
     if (theme == 1) return "naruto";
@@ -11,25 +13,12 @@ QString themeName(int theme) {
 QString imagePath(int theme, const QString& name) {
     QString folder = QCoreApplication::applicationDirPath() + "/assets/" + themeName(theme) + "/hinh_anh/";
     QString file = name;
-    if (name == "background") file = theme == 2 ? "hinh_nen_sanh_va_ban_co.jpg" : "hinh_nen_sanh_va_ban_co.png";
+    if (name == "background") file = "hinh_nen_sanh_va_ban_co.jpg";
     if (name == "board") file = "mat_ban_co_khong_luoi.jpg";
     if (name == "black") file = "quan_den.svg";
     if (name == "white") file = "quan_trang.svg";
-    if (name == "avatar_black") {
-        if (theme == 1) file = "dai_dien_quan_den_sasuke.png";
-        else if (theme == 2) file = "dai_dien_quan_den_batman.png";
-        else file = "dai_dien_ben_den.svg";
-    }
-    if (name == "avatar_white") {
-        if (theme == 1) file = "dai_dien_quan_trang_naruto.png";
-        else if (theme == 2) file = "dai_dien_quan_trang_joker.png";
-        else file = "dai_dien_ben_trang.svg";
-    }
-    QString path = folder + file;
-    if (QFile::exists(path)) return path;
-    // Bộ mới thiếu file có thể dùng lại Classic.
-    if (theme != 0) return imagePath(0, name);
-    return {};
+    if (name == "avatar_black" || name == "avatar_white") file += ".png";
+    return folder + file;
 }
 
 QString soundPath(int theme, const QString& name) {
@@ -41,4 +30,12 @@ QString soundPath(int theme, const QString& name) {
 
 QPixmap themeImage(int theme, const QString& name) {
     return QPixmap(imagePath(theme, name));
+}
+
+// Cắt phần viền trong suốt, giữ nguyên tỉ lệ ảnh.
+QPixmap trimTransparent(const QPixmap& pixmap) {
+    if (!pixmap.hasAlphaChannel()) return pixmap;
+    QImage mask = pixmap.toImage().createAlphaMask(Qt::ThresholdDither);
+    QRect bounds = QRegion(QBitmap::fromImage(mask)).boundingRect();
+    return pixmap.copy(bounds);
 }

@@ -19,6 +19,13 @@
 #include <QDialog>
 #include <QFormLayout>
 #include <QStringList>
+#include <QApplication>
+#include <QMenu>
+#include <QPainter>
+#include <QTimer>
+#include <QTextBrowser>
+#include <algorithm>
+
 namespace {
 void cancelSearch(const std::shared_ptr<std::atomic_bool>& flag) {
     if (flag) flag->store(true);
@@ -31,22 +38,26 @@ QString moveError(Error error) {
     switch (error) {
         case Error::Occupied: return QStringLiteral("Occupied: Giao điểm đã có quân.");
         case Error::Suicide: return QStringLiteral("Suicide: Tự sát! Nước này khiến nhóm quân của bạn hết khí.");
-        case Error::Superko: return QStringLiteral("Superko: Nước này lặp lại thế cờ đã xuất hiện trong trận.");
+        case Error::Superko: return QStringLiteral("Ko/Superko: Nước này lặp lại thế cờ đã xuất hiện trong trận.");
         default: return QStringLiteral("Thao tác không hợp lệ");
     }
 }
 //create and add that button (addWidget) into row
-QPushButton* createButton(QHBoxLayout* row, const QString& title) {
+QPushButton* createButton(QBoxLayout* row, const QString& title) { // chuyển sang QBoxLayout, đẩy lên lớp cha
     QPushButton* res = new QPushButton(title);
+    res->setCursor(Qt::PointingHandCursor);
     row->addWidget(res);
     return res;
 }
 
 QString historyText(const Event& event, const State& after, int size) {
-    if (event.action == Action::Place)
-        return QStringLiteral("%1. %2 %3")
+    if (event.action == Action::Place) {
+        QString move = QStringLiteral("%1. %2 %3")
             .arg(after.moveCount)
             .arg(color(event.color), QString::fromStdString(formatCoord(size, event.row, event.col)));
+        if (event.captured) move += QString(" (bắt %1)").arg(event.captured);
+            return move;
+    }
     if (event.action == Action::Pass)
         return QStringLiteral("%1. %2 bỏ lượt")
             .arg(after.moveCount)
@@ -56,19 +67,73 @@ QString historyText(const Event& event, const State& after, int size) {
     return color(event.color) + QStringLiteral(" đầu hàng");
 }
 }// local function, only in UI
+class Avatar : public QWidget {
+public:
+    void setImage(const QPixmap& image, double visibleRatio) {
+        image_ = image;
+        visibleRatio_ = visibleRatio;
+        update();
+    }
 
+protected:
+    void paintEvent(QPaintEvent*) override {
+        if (image_.isNull()) return;
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        // Cùng chiều rộng và chiều cao nhìn thấy, giữ nguyên tỉ lệ ảnh.
+        const int portraitWidth = qMin(width() - 16, qRound(height() * .72));
+        const int portraitHeight = qRound(double(portraitWidth) * image_.height() / image_.width());
+        const int visibleHeight = qMin(height() - 12, qRound(portraitWidth * visibleRatio_));
+        // Canh giữa cả khung, chừa chỗ cho dòng số quân bắt được ở trên.
+        const int top = qMax(6, (parentWidget()->height() - visibleHeight) / 2 - y());
+        painter.setClipRect(0, top, width(), visibleHeight);
+        painter.drawPixmap(QRect((width() - portraitWidth) / 2, top, portraitWidth, portraitHeight), image_);
+    }
+
+private:
+    QPixmap image_;
+    double visibleRatio_ = 1.0;
+};
 UI::UI() {
     setWindowTitle(QStringLiteral("GoGame"));
-    resize(900, 700);
+    resize(1050, 700);
+
+
+    setStyleSheet(R"(
+        QWidget { font-family: "Segoe UI", "Arial"; font-size: 14px; }
+        QLabel, QPushButton, QListWidget, QComboBox, QMenu, QCheckBox,
+        QComboBox QAbstractItemView { color: #ffefd2; }
+        QDialog, QMenu, QComboBox QAbstractItemView { background: #1e302f; }
+        QPushButton, QListWidget, QComboBox, QLabel#info {
+            background: rgba(24, 38, 38, 230); border: 1px solid #b79869;
+            border-radius: 5px; padding: 7px 12px;
+        }
+        QPushButton:hover, QPushButton:focus, QMenu::item:selected, QListWidget::item:selected {
+            background: #f0cb8a; color: #30251b;
+        }
+        QPushButton:disabled { color: #adaea4; border-color: #706956; }
+        QMenu::item, QListWidget::item { padding: 6px 12px; }
+        QListWidget { padding: 1px 5px; }
+        QMenu::separator { height: 1px; background: #8c795e; }
+        QSpinBox { background: #ffebc5; color: #30251b; padding: 5px; }
+        QComboBox:disabled { color: #a79f91; }
+        QLabel#info { font-weight: bold; }
+        QFrame#playerPanel {
+            background: rgba(16, 26, 27, 148); border: 1px solid #9b805a; border-radius: 5px;
+        }
+    )");
+
+
     QVBoxLayout* root = new QVBoxLayout(this);
     pages_ = new QStackedWidget;
     root->addWidget(pages_);
+    createSettings();
+    createSetup();
     createHome();  // Trang 0, Qt hiển thị trang được thêm đầu tiên.
 
     QWidget* gamePage = new QWidget;
     pages_->addWidget(gamePage);  // Trang 1.
     QVBoxLayout* layout = new QVBoxLayout(gamePage);
-    createSetup(layout);
     createActions(layout);
     createBoardArea(layout);
     connectEvents();
@@ -78,28 +143,104 @@ UI::UI() {
     updateVolume();
     audio_.setScene(false); // vì lúc mở app đang trong sảnh home, nên chưa có audio này
     updateTheme();
-    refresh();
 }
+
+void UI::paintEvent(QPaintEvent*) {
+    QPainter painter(this);
+    painter.fillRect(rect(), QColor("#183636")); // :3
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    QSize size = background_.size().scaled(this->size(), Qt::KeepAspectRatioByExpanding);
+    painter.drawPixmap((width() - size.width()) / 2, (height() - size.height()) / 2,
+                       size.width(), size.height(), background_);
+}
+
 void UI::createHome() {
     QWidget* homePage = new QWidget;
-    QVBoxLayout* layout = new QVBoxLayout(homePage);
-    layout->addStretch();
-    layout->addWidget(new QLabel(QStringLiteral("GoGame")), 0, Qt::AlignHCenter);
-
-    QHBoxLayout* row = new QHBoxLayout;
-    QPushButton* start = createButton(row, QStringLiteral("Ván mới"));
-    QPushButton* resume = createButton(row, QStringLiteral("Tiếp tục ván"));
-    QPushButton* load = createButton(row, QStringLiteral("Mở ván đã lưu"));
-    QPushButton* exit = createButton(row, QStringLiteral("Thoát"));
-    
-    layout->addLayout(row);
-    layout->addStretch();
     pages_->addWidget(homePage);
+
+    QVBoxLayout* layout = new QVBoxLayout(homePage);
+    layout->setAlignment(Qt::AlignCenter);
+    layout->setSpacing(12);
+
+    QLabel* title = new QLabel("Cờ Vây");
+    title->setStyleSheet("font: bold 68px 'Georgia', 'Times New Roman'; color: #fff0d2; padding-bottom: 12px;");
+    layout->addWidget(title, 0, Qt::AlignCenter);
+
+
+    QPushButton* start = createButton(layout, QStringLiteral("Ván mới"));
+    QPushButton* load = createButton(layout, QStringLiteral("Mở ván đã lưu"));
+    QPushButton* rules = createButton(layout, QStringLiteral("Luật chơi"));
+    QPushButton* settings = createButton(layout, QStringLiteral("Cài đặt"));
     
-    connect(start, &QPushButton::clicked, this, &UI::newGame);
-    connect(resume, &QPushButton::clicked, this, &UI::showGame);
+    for (QPushButton* b: {start, load, rules, settings}) {
+        b->setFixedSize(245, 48);
+        layout->setAlignment(b, Qt::AlignHCenter);
+        b->setStyleSheet("font: bold 19px 'Georgia', 'Times New Roman';");
+    }
+    
+    connect(start, &QPushButton::clicked, setup_, &QDialog::open);
     connect(load, &QPushButton::clicked, this, &UI::loadMatch);
-    connect(exit, &QPushButton::clicked, this, &QWidget::close);
+    connect(rules, &QPushButton::clicked, this, &UI::showRules);
+    connect(settings, &QPushButton::clicked, settings_, &QDialog::open);
+}
+
+
+
+void UI::showRules() {
+    QDialog rules(this);
+    rules.setWindowTitle("Luật chơi Cờ Vây");
+    rules.resize(680, 560);
+
+    QVBoxLayout* layout = new QVBoxLayout(&rules);
+    QTextBrowser* text = new QTextBrowser;
+    text->setStyleSheet("QTextBrowser { background: #172726; color: #ffefd2; border: 1px solid #b79869; }");
+    text->document()->setDocumentMargin(16);
+    text->setHtml(QStringLiteral(R"(
+        <h2>Luật chơi Cờ Vây</h2>
+        <p>Mục tiêu là chiếm nhiều diện tích hơn đối thủ. Khi chốt điểm, bên có tổng điểm cao hơn sau khi cộng điểm bù sẽ thắng.</p>
+
+        <h3>1. Bàn cờ và lượt đi</h3>
+        <p>Chọn bàn 9 x 9, 13 x 13 hoặc 19 x 19. Quân được đặt tại giao điểm của các đường kẻ. Mỗi lượt bạn đặt một quân lên giao điểm trống hoặc chọn <b>Bỏ lượt</b>. Quân đã đặt đứng yên cho đến khi bị bắt. Trong chế độ chơi với máy, máy tự đánh khi đến lượt của mình.</p>
+
+        <h3>2. Khí, nhóm quân và bắt quân</h3>
+        <p>Các quân cùng màu nối liền theo chiều ngang hoặc dọc tạo thành một nhóm và dùng chung khí. Khí là giao điểm trống kề nhóm theo bốn hướng. Đường chéo không nối quân và không tạo khí.</p>
+        <p>Khi nước đi lấp khí cuối cùng của một nhóm đối phương, toàn bộ nhóm đó bị lấy khỏi bàn. Ví dụ, một quân Trắng đứng giữa bàn, bị Đen chặn ba phía và chỉ còn một khí. Đen đặt vào khí cuối sẽ bắt quân Trắng.</p>
+
+        <h3>3. Nước tự sát</h3>
+        <p>Game lấy các quân đối phương hết khí khỏi bàn trước, rồi mới kiểm tra nhóm vừa đặt. Nếu nhóm của bạn vẫn hết khí, nước đi bị từ chối. Nếu việc bắt quân mở ra khí cho nhóm của bạn, nước đi có thể hợp lệ.</p>
+
+        <h3>4. Ko và Superko theo vị trí</h3>
+        <p><b>Ko</b> thường xảy ra khi Đen bắt một quân và Trắng có thể bắt lại ngay tại điểm vừa mất. Nếu lần bắt lại khôi phục đúng thế bàn trước đó, game sẽ từ chối. Trắng cần đi ở nơi khác hoặc bỏ lượt. Khi có dịp bắt lại, nước đó vẫn phải được kiểm tra.</p>
+        <p><b>Superko theo vị trí</b> mở rộng việc kiểm tra ra mọi thế bàn đã xuất hiện trên nhánh đang chơi, kể cả thế ban đầu. Game so toàn bộ vị trí quân Đen, quân Trắng và ô trống <b>sau khi bắt quân</b>. Nếu bàn trùng một thế cũ, nước đặt bị cấm dù lượt tiếp theo thuộc bên nào. Quy tắc này cũng ngăn các vòng lặp kéo dài nhiều nước. Bạn vẫn có thể bỏ lượt.</p>
+
+        <h3>5. Chấp quân và điểm bù (komi)</h3>
+        <ul>
+            <li><b>Không chấp.</b> Bàn trống, Đen đi trước và Trắng được cộng 6,5 điểm.</li>
+            <li><b>Chấp 1.</b> Bàn vẫn trống, Đen đi trước và điểm bù của Trắng giảm còn 0,5.</li>
+            <li><b>Chấp từ 2 trở lên.</b> Đen có sẵn H quân, Trắng đi trước và được cộng H - 0,5 điểm. Ví dụ, chấp 3 thì Trắng được cộng 2,5 điểm.</li>
+        </ul>
+        <p>Bàn 9 x 9 cho chấp tối đa 5 quân. Bàn 13 x 13 và 19 x 19 cho chấp tối đa 9 quân.</p>
+
+        <h3>6. Bỏ lượt, tính diện tích và chốt điểm</h3>
+        <p>Hai lượt bỏ liên tiếp đưa ván vào bước kiểm tra điểm. Nếu có một nước đặt hợp lệ giữa hai lượt bỏ, số lượt bỏ liên tiếp được tính lại từ đầu.</p>
+        <ul>
+            <li>Mỗi quân còn trên bàn tính 1 điểm cho bên sở hữu.</li>
+            <li>Mỗi giao điểm trống trong vùng liên thông chỉ tiếp giáp một màu tính 1 điểm cho màu đó. Vùng tiếp giáp cả hai màu hoặc không tiếp giáp quân nào được tính là trung lập.</li>
+            <li>Trắng được cộng điểm bù. Số quân đã bắt được hiển thị trong trận và không cộng thêm vào điểm diện tích.</li>
+        </ul>
+        <p>Ví dụ, Đen có 40 quân và 30 điểm vùng trống thì được 70 điểm. Trắng có 35 quân, 30 điểm vùng trống và 6,5 điểm bù thì được 71,5 điểm.</p>
+        <p>Sau hai lượt bỏ liên tiếp, game <b>tự chốt điểm</b> nếu bàn có quân, các nhóm đều được xác định là sống và chênh lệch điểm lớn hơn số ô trung lập. Nếu chưa đủ điều kiện, xem điểm tạm tính và chọn <b>Chơi tiếp</b> để giải quyết các nhóm chưa rõ. Một nhóm chưa xác định vẫn có thể sống. Nếu một bên <b>Đầu hàng</b>, bên còn lại thắng ngay.</p>
+
+        <h3>7. Xem lại và hoàn tác</h3>
+        <p>Bấm một mốc trong lịch sử để xem lại bàn ở thời điểm đó. Nút <b>Về hiện tại</b> quay về ván đang chơi. <b>Hoàn tác</b> lùi một nước đặt hoặc bỏ lượt, <b>Làm lại</b> khôi phục nước đó. Nếu đi một nước mới sau khi hoàn tác, game bỏ nhánh làm lại cũ và chỉ dùng nhánh đang chơi để kiểm tra Superko.</p>
+    )"));
+    layout->addWidget(text, 1);
+
+    QHBoxLayout* buttons = new QHBoxLayout;
+    buttons->addStretch();
+    connect(createButton(buttons, "Đóng"), &QPushButton::clicked, &rules, &QDialog::accept);
+    layout->addLayout(buttons);
+    rules.exec();
 }
 
 void UI::showGame() {
@@ -109,37 +250,33 @@ void UI::showGame() {
 }
 
 void UI::goHome() {
+    if (!confirmDiscard()) return;
+    dirty_ = false;
+    setWindowTitle("GoGame");
     pages_->setCurrentIndex(0);
     cancelSearch(cancel_);
     audio_.setScene(false);
 }
 
-// Tạo combobox, checkbox, avatar và nút Lưu/Mở
-void UI::createSetup(QVBoxLayout* layout) {
-    QHBoxLayout* setup = new QHBoxLayout;
+// Tạo combobox, checkbox, avatar và nút Lưu/Mở. Các lựa chọn chỉ được dùng khi bấm Bắt đầu.
+void UI::createSetup() {
+    setup_ = new QDialog(this);
+    setup_->setWindowTitle("Ván mới");
+    QVBoxLayout* layout = new QVBoxLayout(setup_);
+    QFormLayout* form = new QFormLayout;
+
     sizeChoice_ = new QComboBox;
     for (int size: {9, 13, 19}) sizeChoice_->addItem(QString::number(size), size);
     handicap_ = new QSpinBox;
     handicap_->setRange(0, 5);
-    
-    setup->addWidget(new QLabel(QStringLiteral("Cỡ bàn")));
-    setup->addWidget(sizeChoice_);
-    setup->addWidget(new QLabel(QStringLiteral("Chấp")));
-    setup->addWidget(handicap_);
-    new_ = createButton(setup, QStringLiteral("Tạo ván"));
-    reset_ = createButton(setup, QStringLiteral("Reset ván"));
-    setup->addStretch();
+    handicap_->setSpecialValueText("Không chấp");
+    handicap_->setButtonSymbols(QAbstractSpinBox::PlusMinus); // đổi dấu lên xuống thành + - cho dễ nhìn
 
-    home_ = createButton(setup, QStringLiteral("Về sảnh"));
-
-    save_ = createButton(setup, QStringLiteral("Lưu ván"));
-    load_ = createButton(setup, QStringLiteral("Mở ván"));
-    layout->addLayout(setup);
-
-    auto* players = new QHBoxLayout;
     mode_ = new QComboBox;
     mode_->addItem(QStringLiteral("Hai người"), 0);
     mode_->addItem(QStringLiteral("Chơi với máy"), 1);
+    mode_->setMinimumWidth(165);
+
     human_ = new QComboBox;
     human_->addItem(QStringLiteral("Đen"), BLACK);
     human_->addItem(QStringLiteral("Trắng"), WHITE);
@@ -147,29 +284,34 @@ void UI::createSetup(QVBoxLayout* layout) {
     difficulty_->addItem(QStringLiteral("Dễ"), 0);
     difficulty_->addItem(QStringLiteral("Vừa"), 1);
     difficulty_->addItem(QStringLiteral("Khó"), 2);
-    players->addWidget(new QLabel(QStringLiteral("Chế độ")));
-    players->addWidget(mode_);
-    players->addWidget(new QLabel(QStringLiteral("Bạn cầm")));
-    players->addWidget(human_);
-    players->addWidget(new QLabel(QStringLiteral("Độ khó")));
-    players->addWidget(difficulty_);
-    players->addStretch();
-    layout->addLayout(players);
 
-    QHBoxLayout* appearance = new QHBoxLayout;
-    createSettings(appearance);
-    appearance->addStretch();
-    blackAvatar_.setToolTip(QStringLiteral("Đen"));
-    whiteAvatar_.setToolTip(QStringLiteral("Trắng"));
-    appearance->addWidget(&blackAvatar_);
-    appearance->addWidget(&whiteAvatar_);
-    layout->addLayout(appearance);
+
+    form->addRow("Chế độ", mode_);
+    form->addRow("Bạn cầm", human_);
+    form->addRow("Độ khó", difficulty_);
+    form->addRow("Cỡ bàn", sizeChoice_);
+    form->addRow("Chấp", handicap_);
+
+    preview_ = new BoardWidget;
+    QHBoxLayout* row = new QHBoxLayout;
+    row->addLayout(form);
+    row->addWidget(preview_);
+    layout->addLayout(row);
+    layout->addWidget(&summary_);
+
+    QHBoxLayout* buttons = new QHBoxLayout;
+    layout->addLayout(buttons);
+    connect(createButton(buttons, "Hủy"), &QPushButton::clicked, setup_, &QDialog::reject);
+    QPushButton* start = createButton(buttons, "Bắt đầu");
+    start->setDefault(true);
+    connect(start, &QPushButton::clicked, setup_, &QDialog::accept);
+    connect(setup_, &QDialog::accepted, this, &UI::newGame);
 }
-void UI::createSettings(QHBoxLayout* row) {
-    QPushButton* button = createButton(row, QStringLiteral("Cài đặt"));
-    QDialog* settings = new QDialog(this);
-    settings->setWindowTitle(QStringLiteral("Cài đặt"));
-    QFormLayout* form = new QFormLayout(settings);
+void UI::createSettings() {
+    settings_ = new QDialog(this);
+    settings_->setWindowTitle(QStringLiteral("Cài đặt"));
+    settings_->setMinimumWidth(340);
+    QFormLayout* form = new QFormLayout(settings_);
     const QStringList themes{QStringLiteral("Classic"), QStringLiteral("Naruto"),
                              QStringLiteral("Batman")};
 
@@ -188,8 +330,8 @@ void UI::createSettings(QHBoxLayout* row) {
     appearancePreset_->addItem(QStringLiteral("Tùy chỉnh"), -1);
     form->addRow(QStringLiteral("Bộ giao diện"), appearancePreset_);
 
-    form->addRow(QStringLiteral("Mặt bàn"), theme_);
-    form->addRow(QStringLiteral("Kiểu quân"), stoneTheme_);
+    form->addRow("Mặt bàn và nền", theme_);
+    form->addRow("Kiểu quân và nhân vật", stoneTheme_);
     form->addRow(QStringLiteral("Bộ hiệu ứng"), soundTheme);
     form->addRow(QStringLiteral("Bộ nhạc"), musicTheme);
 
@@ -205,10 +347,24 @@ void UI::createSettings(QHBoxLayout* row) {
     form->addRow(music_, musicVolume_);
     form->addRow(effects_, effectsVolume_);
 
+
+     QHBoxLayout* sounds = new QHBoxLayout;
+    placeSound_ = new QCheckBox("Đặt quân");
+    captureSound_ = new QCheckBox("Bắt quân");
+    scoreSound_ = new QCheckBox("Chốt điểm");
+    for (QCheckBox* sound: {placeSound_, captureSound_, scoreSound_}) {
+        sound->setChecked(true);
+        sounds->addWidget(sound);
+        connect(effects_, &QCheckBox::toggled, sound, &QCheckBox::setEnabled);
+    }
+    form->addRow(sounds);
+
+    QPushButton* exit = new QPushButton("Thoát game");
     QPushButton* close = new QPushButton(QStringLiteral("Đóng"));
-    form->addRow(close);
-    connect(button, &QPushButton::clicked, settings, &QDialog::open);
-    connect(close, &QPushButton::clicked, settings, &QDialog::accept);
+    form->addRow(exit, close);
+    connect(exit, &QPushButton::clicked, settings_, &QDialog::accept);
+    connect(exit, &QPushButton::clicked, this, &QWidget::close);
+    connect(close, &QPushButton::clicked, settings_, &QDialog::accept);
     connect(soundTheme, &QComboBox::currentIndexChanged, &audio_, &Audio::setTheme);
     connect(musicTheme, &QComboBox::currentIndexChanged, &audio_, &Audio::setMusicTheme);
 }
@@ -216,49 +372,90 @@ void UI::createSettings(QHBoxLayout* row) {
 //Tạo các nút hành động
 void UI::createActions(QVBoxLayout* layout) {
     QHBoxLayout* actions = new QHBoxLayout;
+
+    QPushButton* menuButton = createButton(actions, "Menu");
+    QMenu* menu = new QMenu(menuButton);
+    menuButton->setMenu(menu);
+    menu->addAction("Ván mới", setup_, &QDialog::open);
+    menu->addAction("Đặt lại ván", this, &UI::resetGame);
+    menu->addAction("Lưu ván", this, &UI::saveMatch);
+    menu->addAction("Tải ván", this, &UI::loadMatch);
+    menu->addSeparator();
+    menu->addAction("Luật chơi", this, &UI::showRules);
+    menu->addAction("Về sảnh", this, &UI::goHome);
+    menu->addAction("Thoát game", this, &QWidget::close);
+    actions->addStretch();
+
     pass_ = createButton(actions, QStringLiteral("Bỏ lượt"));
     resign_ = createButton(actions, QStringLiteral("Đầu hàng"));
     resume_ = createButton(actions, QStringLiteral("Chơi tiếp"));
     undo_ = createButton(actions, QStringLiteral("Undo"));
     redo_ = createButton(actions, QStringLiteral("Redo"));
-    live_ = createButton(actions, QStringLiteral("Hiện tại"));
+    live_ = createButton(actions, QStringLiteral("Về hiện tại"));
     continueAI_ = createButton(actions, QStringLiteral("Cho máy đi tiếp"));
+    finalize_ = createButton(actions, "Chốt điểm");
     actions->addStretch();
+    connect(createButton(actions, "Cài đặt"), &QPushButton::clicked, settings_, &QDialog::open);
     layout->addLayout(actions);
 }
 
 // Tạo khu vực bàn cờ
 void UI::createBoardArea(QVBoxLayout* layout){
+    // Dành sẵn chỗ cho điểm và lý do chưa thể chốt, kể cả khi đang chơi.
+    for (QLabel* label: {&status_, &notice_, &blackInfo_, &whiteInfo_}) {
+        label->setObjectName("info");
+        label->setAlignment(Qt::AlignCenter);
+    }
+
     //decor status_
+    status_.ensurePolished();
     status_.setWordWrap(true);
-    status_.setStyleSheet("background: #e8eee9; color: #23352f; padding: 10px; font-weight: 600;"); // TEMP DECORATION. not sure it is good or not <(")
+    status_.setFixedHeight(4 * status_.fontMetrics().lineSpacing() + 16);
+    status_.setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     layout->addWidget(&status_);
 
     //decor board_
-    layout->addWidget(&board_, 1);
-    
+    auto playerPanel = [](QLabel& info, Avatar* avatar) {
+        QFrame* panel = new QFrame;
+        panel->setObjectName("playerPanel");
+        panel->setMinimumWidth(116);
+        info.setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        QVBoxLayout* column = new QVBoxLayout(panel);
+        column->setContentsMargins(8, 8, 8, 8);
+        column->addWidget(&info);
+        column->addWidget(avatar, 1);
+        return panel;
+    };
+    blackAvatar_ = new Avatar;
+    whiteAvatar_ = new Avatar;
+    QHBoxLayout* arena = new QHBoxLayout;
+    arena->addWidget(playerPanel(blackInfo_, blackAvatar_), 1);
+    arena->addWidget(&board_, 2);
+    arena->addWidget(playerPanel(whiteInfo_, whiteAvatar_), 1);
+    layout->addLayout(arena, 1);
+
     //decor notice_
+    notice_.setTextFormat(Qt::PlainText);
+    notice_.setStyleSheet("QLabel#info { border: none; background: rgba(15, 25, 25, 190); }");
     notice_.setWordWrap(true);
-    notice_.setMinimumHeight(26);
+
+    notice_.ensurePolished();
+    notice_.setFixedHeight(2 * notice_.fontMetrics().lineSpacing() + 14);
+    notice_.setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+
     layout->addWidget(&notice_);
 
-    //add scoring
-    QHBoxLayout* scoring = new QHBoxLayout;
-    finalize_ = createButton(scoring, QStringLiteral("Chốt điểm"));
-    layout->addLayout(scoring);
-    
     //decor history_
     history_ = new QListWidget;
-    history_->setMaximumHeight(94);
+    history_->setFixedHeight(58);
     history_->setFlow(QListView::LeftToRight);
     history_->setWrapping(false);
     history_->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
-    layout->addWidget(history_, 1);
+    layout->addWidget(history_);
 }
 
 // Kết nối các events, bao gồm cả đổi thêm, nhạc, hiệu ứng, các nút và lịch sử
 void UI::connectEvents() {
-    connect(home_, &QPushButton::clicked, this, &UI::goHome);
     auto updateSetup = [this] {
         const bool versusAI = mode_->currentData().toInt() == 1;
         human_->setEnabled(versusAI);
@@ -268,7 +465,7 @@ void UI::connectEvents() {
     updateSetup();
 
     board_.onIntersection = [this](int row, int col) {
-        if (isAITurn()) return;
+        if (isAITurn() || game_.phase() != Phase::Playing) return;
         perform({Action::Place, row, col, game_.turn()});
     };
     connect(appearancePreset_, &QComboBox::currentIndexChanged, this, &UI::updateTheme);
@@ -288,12 +485,25 @@ void UI::connectEvents() {
         notice_.clear();
         refresh();
     });
-    
-    connect(sizeChoice_, &QComboBox::currentIndexChanged, this, [this] {
+    auto updatePreview = [this] {
+        Game sample(sizeChoice_->currentData().toInt(), handicap_->value());
+        preview_->setPosition(sample.board());
+        QString text = mode_->currentIndex() == 0 ? QString("Người 1 cầm Trắng, người 2 cầm Đen")
+            : "Bạn cầm " + human_->currentText() + ", máy cầm " + color(human_->currentData().toInt() == BLACK ? WHITE : BLACK);
+        if (sample.handicap() == 1) text += "  :  Chỉ giảm điểm bù";
+        if (sample.handicap() >= 2) text += QString("  :  Đen nhận %1 quân").arg(sample.handicap());
+        summary_.setText(text + QString("\n%1 đi trước  :  Trắng được bù %2 điểm")
+                         .arg(color(sample.turn())).arg(sample.komi2() / 2.0));
+    };
+    connect(sizeChoice_, &QComboBox::currentIndexChanged, this, [this, updatePreview] {
+        QSignalBlocker block(handicap_);
         handicap_->setMaximum(sizeChoice_->currentData().toInt() == 9 ? 5 : 9);
+        updatePreview();
     });
-    connect(new_, &QPushButton::clicked, this, &UI::newGame);
-    connect(reset_, &QPushButton::clicked, this, &UI::resetGame);
+    connect(handicap_, &QSpinBox::valueChanged, this, updatePreview);
+    connect(mode_, &QComboBox::currentIndexChanged, this, updatePreview);
+    connect(human_, &QComboBox::currentIndexChanged, this, updatePreview);
+    updatePreview();
 
     connect(pass_, &QPushButton::clicked, this, [this] {
         if (isAITurn()) return;
@@ -338,8 +548,6 @@ void UI::connectEvents() {
         refresh();
     });
 
-    connect(save_, &QPushButton::clicked, this, &UI::saveMatch);
-    connect(load_, &QPushButton::clicked, this, &UI::loadMatch);
 }
 UI::~UI() {
     cancelSearch(cancel_);
@@ -366,6 +574,12 @@ void UI::startAI() {
 }
 
 void UI::finishAI() {
+    // Chờ người chơi đóng hộp thoại trước khi nhận nước của máy.
+    if (QApplication::activeModalWidget() || QApplication::activePopupWidget()) {
+        QTimer::singleShot(100, this, &UI::finishAI);
+        return;
+    }
+
     const AIResult result = search_.result();
     /// Cờ này vẫn bắt được trường hợp Undo sau khi Think() trả về nhưng trước finished().
     const bool discard = cancel_->load() || result.cancelled;
@@ -406,6 +620,9 @@ void UI::resetGame() {
     cancelSearch(cancel_);
     paused_ = false;
     game_.reset();
+
+    matchId_ = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    matchName_ = QStringLiteral("Ván tập");
     review_ = -1;
     dirty_ = true;
     notice_.setText(QStringLiteral("Đã đặt lại ván."));
@@ -413,7 +630,7 @@ void UI::resetGame() {
 }
 void UI::perform(Event event) {
     if (!atLiveBoard()) {
-        notice_.setText(QStringLiteral("Đang xem lại.  Bấm 'Hiện tại' để tiếp tục."));
+        notice_.setText(QStringLiteral("Đang xem lại.  Bấm 'Về hiện tại' để tiếp tục."));
         return;
     }
     bool ok = false;
@@ -441,12 +658,21 @@ void UI::perform(Event event) {
                             .arg(game_.lastCaptured()));
     }
 
+    // Dùng lại điều kiện chốt của Game ngay sau lượt bỏ thứ hai.
+    if (event.action == Action::Pass && game_.phase() == Phase::ScoringReview
+        && game_.checkScore().canDeclareWinner && game_.completeScore()) {
+        event.action = Action::ScoreCompleted;
+        notice_.setText("Hai bên đã bỏ lượt. Ván đấu đã tự chốt điểm.");
+    }
+
     playMoveSound(event.action);
     refresh();
+    if (event.action == Action::Place) board_.animateMove();
 }
 
 // recalc status_ và redraw board_
 void UI::refresh() {
+    if (pages_->currentIndex() == 0) return;
     startAI();
     
     // Lấy trạng thái review_ hoặc bàn cờ đang đánh hiện tại
@@ -455,7 +681,8 @@ void UI::refresh() {
     const bool scoring = (state.phase == Phase::ScoringReview);
     const ScoreCheck check = (scoring && live) ? game_.checkScore() : ScoreCheck{};
     const bool aiTurn = isAITurn();
-   
+
+    if (notice_.text().isEmpty()) notice_.setText(live ? "Chọn một nước bên dưới để xem lại." : "Bấm \"Về hiện tại\" để trở lại ván.");
     refreshStatus(state, live, aiTurn, check);
     board_.setPosition(state.board, state.lastRow, state.lastCol); // vẽ lại trạng thái hiện tại
     refreshButtons(state.phase, live, aiTurn, check.canDeclareWinner);
@@ -473,6 +700,7 @@ void UI::refreshStatus(const State& state, bool live, bool aiTurn, const ScoreCh
 
      // update heading và score trên status_
     QString heading = QStringLiteral("Lượt ") + color(state.turn);
+    if (options_.mode == 0) heading += state.turn == WHITE ? " (Người 1)" : " (Người 2)";
     if (aiTurn) heading += paused_ ? QStringLiteral(" (máy đang tạm dừng)")
                                    : QStringLiteral(" (máy đang nghĩ)");
     if (scoring) heading = QStringLiteral("Hai lượt bỏ liên tiếp - kiểm tra cuối ván");
@@ -508,10 +736,15 @@ void UI::refreshStatus(const State& state, bool live, bool aiTurn, const ScoreCh
             }
         }
     }
-    status_.setText(heading + QStringLiteral("\nBàn %1 x %1 - Nước %2 - Bắt quân: Đen %3 / Trắng %4")
+    status_.setText(QStringLiteral("Bàn %1 × %1 - Nước %2 - %3")
         .arg(state.board.size)
         .arg(state.moveCount)
-        .arg(state.capturedBlack)
+        .arg(heading));
+
+    blackInfo_.setText(QStringLiteral("Đen: bắt %1")
+        .arg(state.capturedBlack));
+
+    whiteInfo_.setText(QStringLiteral("Trắng: bắt %1")
         .arg(state.capturedWhite));
 }
 
@@ -520,7 +753,8 @@ void UI::refreshButtons(Phase phase, bool live, bool aiTurn, bool canFinalize) {
     pass_->setEnabled(live && phase == Phase::Playing && !aiTurn);
     continueAI_->setVisible(aiTurn && paused_);
     resign_->setEnabled(live && phase != Phase::Finished);
-    resume_->setEnabled(live && phase == Phase::ScoringReview);
+    resume_->setVisible(live && phase == Phase::ScoringReview);
+    finalize_->setVisible(live && phase == Phase::ScoringReview);
     finalize_->setEnabled(canFinalize);
     undo_->setEnabled(live && game_.canUndo());
     redo_->setEnabled(live && game_.canRedo());
@@ -545,8 +779,13 @@ void UI::refreshHistory() {
 }
 bool UI::confirmDiscard() {
     if (!dirty_) return true;
-    return QMessageBox::warning(this, QStringLiteral("Ván chưa lưu"),
-        QStringLiteral("Bỏ các thay đổi chưa lưu?"), QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Cancel) == QMessageBox::Discard;
+    QMessageBox box(QMessageBox::Question, "Ván chưa lưu", "Bạn muốn lưu thay đổi trước khi tiếp tục?",
+                    QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, this);
+    box.button(QMessageBox::Save)->setText("Lưu");
+    box.button(QMessageBox::Discard)->setText("Không lưu");
+    box.button(QMessageBox::Cancel)->setText("Hủy");
+    int choice = box.exec();
+    return choice == QMessageBox::Discard || (choice == QMessageBox::Save && saveMatch());
 }
 
 void UI::closeEvent(QCloseEvent* event) {
@@ -559,18 +798,21 @@ void UI::closeEvent(QCloseEvent* event) {
     event->accept();
 }
 
-void UI::saveMatch() {
+bool UI::saveMatch() {
     QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Lưu ván"), {}, "Go match (*.json)");
-    if (path.isEmpty()) return;
+    if (path.isEmpty()) return false;
     if (QFileInfo(path).suffix().isEmpty()) path += ".json";
     QString error;
-    if (!SaveMatch(path, game_, options_, matchName_, matchId_, paused_, error)) {
+    const QString name = QFileInfo(path).completeBaseName();
+    if (!SaveMatch(path, game_, options_, name, matchId_, paused_, error)) {
         QMessageBox::warning(this, QStringLiteral("Lưu thất bại"), error);
-        return;
+        return false;
     }
+    matchName_ = name;
     dirty_ = false;
     notice_.setText(QStringLiteral("Đã lưu %1").arg(QFileInfo(path).fileName()));
     refresh();
+    return true;
 }
 
 void UI::loadMatch() {
@@ -609,10 +851,16 @@ void UI::updateTheme() {
     const int boardTheme = custom ? theme_->currentIndex() : preset;
     const int stones = custom ? stoneTheme_->currentIndex() : preset;
     board_.setTheme(boardTheme, stones);
-    blackAvatar_.setPixmap(themeImage(stones, "avatar_black")
-        .scaled(36, 36, Qt::KeepAspectRatio, Qt::SmoothTransformation));
-    whiteAvatar_.setPixmap(themeImage(stones, "avatar_white")
-        .scaled(36, 36, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    preview_->setTheme(boardTheme, stones);
+    background_ = themeImage(boardTheme, "background");
+    const QPixmap black = trimTransparent(themeImage(stones, "avatar_black"));
+    const QPixmap white = trimTransparent(themeImage(stones, "avatar_white"));
+    // Lấy tỉ lệ của ảnh ngắn hơn để phần nhìn thấy cân nhau.
+    const double ratio = std::min(double(black.height()) / qMax(1, black.width()),
+                                  double(white.height()) / qMax(1, white.width()));
+    blackAvatar_->setImage(black, ratio);
+    whiteAvatar_->setImage(white, ratio);
+    update();
 }
 
 void UI::updateVolume() {
@@ -621,10 +869,12 @@ void UI::updateVolume() {
 }
 void UI::playMoveSound(Action action) {
     if (action == Action::Place) {
+        QCheckBox* sound = game_.lastCaptured() ? captureSound_ : placeSound_;
+        if (!sound->isChecked()) return;
         audio_.play(game_.lastCaptured() ? "hieu_ung_bat_quan" : "hieu_ung_dat_quan");
     } else if (action == Action::Pass) {
         audio_.play("hieu_ung_bo_luot");
-    } else if (action == Action::ScoreCompleted) {
+    } else if (action == Action::ScoreCompleted && scoreSound_->isChecked()) {
         audio_.play("hieu_ung_xac_nhan_chot_diem");
     }
 }

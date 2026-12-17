@@ -1,17 +1,21 @@
 #include "Audio.h"
 #include "Assets.h"
 #include <QUrl>
-#include <QVariant>
 #include <algorithm>
 
 Audio::Audio(QObject* parent) : QObject(parent) {
     music_.setLoopCount(QSoundEffect::Infinite);
+    setTheme(theme_);
 }
 
 void Audio::setTheme(int theme) {
     theme_ = theme;
-    for (QSoundEffect* effect: effects_) delete effect;
+    for (const auto& group: effects_) qDeleteAll(group);
     effects_.clear();
+
+    // Nạp sẵn nhiều kênh để nước đi sau không cắt tiếng của nước trước.
+    loadEffect("hieu_ung_dat_quan", 4);
+    loadEffect("hieu_ung_bat_quan", 2);
 }
 void Audio::setMusicTheme(int theme) {
     musicTheme_ = theme;
@@ -25,8 +29,12 @@ void Audio::setScene(bool playing) {
 void Audio::setVolume(int music, int effects) {
     musicVolume_ = std::clamp(music, 0, 100);
     soundVolume_ = std::clamp(effects, 0, 100);
-    music_.setVolume(musicVolume_ / 100.0);
-    for (QSoundEffect* effect: effects_) effect->setVolume(soundVolume_ / 100.0);
+    for (const auto& group: effects_) {
+        for (QSoundEffect* effect: group) {
+            effect->setVolume(soundVolume_ / 100.0);
+            if (soundVolume_ == 0) effect->stop();
+        }
+    }
     updateMusic();
 }
 
@@ -43,30 +51,26 @@ void Audio::updateMusic() {
     else if (!music_.isPlaying()) music_.play();
 }
 
-void Audio::play(const QString& name) {
-    if (soundVolume_ == 0) return;
+void Audio::loadEffect(const QString& name, int count) {
     QString path = soundPath(theme_, name);
     if (path.isEmpty()) return;
-    if (!effects_.contains(name)) {
+    for (int i = 0; i < count; ++i) {
         QSoundEffect* effect = new QSoundEffect(this);
-        effect->setSource(QUrl::fromLocalFile(path));
         effect->setVolume(soundVolume_ / 100.0);
-        effects_[name] = effect;
-    }
-    QSoundEffect* effect = effects_[name];
-    if (effect->status() == QSoundEffect::Ready) effect->play();
-    else {
-        // Lần đầu phải chờ WAV nạp xong; một kết nối duy nhất, tránh phát lặp ở lần sau.
-        effect->setProperty("pending", true);
-        if (!effect->property("connected").toBool()) {
-            effect->setProperty("connected", true);
-            connect(effect, &QSoundEffect::statusChanged, effect, [effect] {
-                if (effect->status() == QSoundEffect::Ready && effect->property("pending").toBool()) {
-                    effect->setProperty("pending", false);
-                    effect->play();
-                }
-            });
-        }
+        effect->setSource(QUrl::fromLocalFile(path));
+        effects_[name].append(effect);
     }
 }
 
+void Audio::play(const QString& name) {
+    if (soundVolume_ == 0) return;
+    if (!effects_.contains(name)) loadEffect(name, 1);
+    auto& group = effects_[name];
+    if (group.isEmpty()) return;
+
+    // Luân phiên các kênh. Nếu tất cả đều bận, phát lại từ kênh cũ nhất.
+    QSoundEffect* effect = group.takeFirst();
+    group.append(effect);
+    if (effect->isPlaying()) effect->stop();
+    effect->play();
+}

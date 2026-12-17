@@ -17,16 +17,22 @@
 #include <QStackedWidget>
 #include <QSlider>
 #include <QHBoxLayout>
+#include <QDialog>
+
+class Avatar;
+
 class UI : public QWidget {
 public:
     UI();
     ~UI() override;
 protected:
     void closeEvent(QCloseEvent* event) override;
+    void paintEvent(QPaintEvent* event) override;
 
 private:
     // Tạo widget và nối sự kiện tách riêng để dễ tìm phần cần sửa.
-    void createSetup(QVBoxLayout* layout);
+    void createSetup();
+    void showRules();
     void createActions(QVBoxLayout* layout);
     void createBoardArea(QVBoxLayout* layout);
     void connectEvents();
@@ -36,17 +42,16 @@ private:
     QLabel status_, notice_;
     QComboBox* sizeChoice_;
     QSpinBox* handicap_;
-    QPushButton *new_, *pass_, *resume_, *resign_;
-    QPushButton* reset_;
+    QPushButton *pass_, *resume_, *resign_;
+    QDialog *setup_, *settings_;
 
     QListWidget *history_;
     QPushButton *undo_, *redo_, *live_, *finalize_;
     int review_ = -1;
-    QPushButton *save_, *load_;
     bool dirty_ = false; //false: chưa có thay đổi cần lưu | true: ván đã thay đổi và chưa lưu lại.
     QString matchId_, matchName_;
     bool confirmDiscard();
-    void saveMatch();
+    bool saveMatch();
     void loadMatch();
 
     //option and AI
@@ -62,15 +67,18 @@ private:
 
     Audio audio_;
 
-    QComboBox* theme_;
-    QComboBox* stoneTheme_;
-    QComboBox* appearancePreset_;
+    QComboBox *theme_, *stoneTheme_, *appearancePreset_;
+    BoardWidget* preview_;
+    QLabel summary_;
     
     QSlider *musicVolume_, *effectsVolume_;
-    void createSettings(QHBoxLayout* row);
+    void createSettings();
     
     QCheckBox *music_, *effects_;
-    QLabel blackAvatar_, whiteAvatar_;
+    Avatar *blackAvatar_, *whiteAvatar_;
+    QCheckBox *placeSound_, *captureSound_, *scoreSound_;
+    QLabel blackInfo_, whiteInfo_;
+
     void updateTheme();
     void updateVolume();
     void playMoveSound(Action action);
@@ -91,7 +99,7 @@ private:
     void goHome();
 
     QStackedWidget* pages_;
-    QPushButton* home_;
+    QPixmap background_;
 };
 
 #endif
