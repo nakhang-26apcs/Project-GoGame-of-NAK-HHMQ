@@ -46,11 +46,11 @@ bool SaveMatch(const QString& path, const Game& game, MatchOptions options,
                const QString& name, const QString& id, bool paused, QString& error) {
     error.clear();
     if (!validInfo(name, id, options)) {
-        error = QStringLiteral("Tên ván, ID hoặc tùy chọn ván không hợp lệ.");
+        error = QStringLiteral("The game name, ID or settings are invalid.");
         return false;
     }
     if (game.end() > MAX_EVENT) {
-        error = QStringLiteral("Lịch sử ván vượt quá 4000 sự kiện.");
+        error = QStringLiteral("The game history contains more than 4,000 events.");
         return false;
     }
 
@@ -109,24 +109,24 @@ bool LoadMatch(const QString& path, SavedMatch& match, QString& error) {
         return false;
     }
     if (file.size() > MAX_FILE_SIZE) {
-        error = QStringLiteral("File lưu vượt quá 4 MB.");
+        error = QStringLiteral("The save file is larger than 4 MB.");
         return false;
     }
 
     QJsonParseError parseError;
     QJsonDocument doc = QJsonDocument::fromJson(file.readAll(), &parseError);
     if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
-        error = QStringLiteral("File không phải một ván cờ JSON hợp lệ.");
+        error = QStringLiteral("This file is not a valid JSON game save.");
         return false;
     }
     QJsonObject obj = doc.object();
     if (obj["ruleProfileId"] == "CN-APP-v2") {
-        error = QStringLiteral("File CN-APP-v2 cần mở bằng bản Arena cũ.");
+        error = QStringLiteral("Open this CN-APP-v2 file in the older version of Arena.");
         return false;
     }
     int version;
     if (obj["ruleProfileId"] != "TEAM-GO-v1" || !getInt(obj, "formatVersion", 1, 1, version)) {
-        error = QStringLiteral("Phiên bản file lưu không được hỗ trợ.");
+        error = QStringLiteral("This save file version is not supported.");
         return false;
     }
 
@@ -139,41 +139,41 @@ bool LoadMatch(const QString& path, SavedMatch& match, QString& error) {
         !getInt(obj, "difficulty", 0, 2, next.options.difficulty) ||
         !getInt(obj, "human", BLACK, WHITE, next.options.human) ||
         !validInfo(next.name, next.id, next.options)) {
-        error = QStringLiteral("Tên ván, ID hoặc tùy chọn ván không hợp lệ.");
+        error = QStringLiteral("The game name, ID or settings are invalid.");
         return false;
     }
     if (!QDateTime::fromString(next.savedAt, Qt::ISODateWithMs).isValid() ||
         !obj["events"].isArray() || !obj["aiPaused"].isBool()) {
-        error = QStringLiteral("Ngày lưu, lịch sử hoặc trạng thái AI không hợp lệ.");
+        error = QStringLiteral("The save date, game history or AI status is invalid.");
         return false;
     }
     next.aiPaused = obj["aiPaused"].toBool();
 
     int n, handicap, cursor, phase;
     if (!getInt(obj, "size", 9, 19, n) || (n != 9 && n != 13 && n != 19)) {
-        error = QStringLiteral("Cỡ bàn phải là 9, 13 hoặc 19.");
+        error = QStringLiteral("Board size must be 9, 13 or 19.");
         return false;
     }
     int maxHandicap = n == 9 ? 5 : 9;
     if (!getInt(obj, "handicap", 0, maxHandicap, handicap)) {
-        error = QStringLiteral("Mức chấp không hợp lệ với cỡ bàn.");
+        error = QStringLiteral("This handicap is not valid for the board size.");
         return false;
     }
 
     QJsonArray events = obj["events"].toArray();
     if (events.size() > MAX_EVENT) {
-        error = QStringLiteral("Lịch sử ván vượt quá 4000 sự kiện.");
+        error = QStringLiteral("The game history contains more than 4,000 events.");
         return false;
     }
     if (!getInt(obj, "cursor", 0, (int)events.size(), cursor) || !getInt(obj, "phase", 0, 2, phase)) {
-        error = QStringLiteral("Vị trí xem lại hoặc giai đoạn ván không hợp lệ.");
+        error = QStringLiteral("The history position or game phase is invalid.");
         return false;
     }
 
     vector<Event> record;
     for (const QJsonValue& value: events) {
         if (!value.isObject()) {
-            error = QStringLiteral("Sự kiện trong lịch sử không hợp lệ.");
+            error = QStringLiteral("The game history contains an invalid event.");
             return false;
         }
         QJsonObject item = value.toObject();
@@ -184,7 +184,7 @@ bool LoadMatch(const QString& path, SavedMatch& match, QString& error) {
             !getInt(item, "col", -1, n - 1, event.col) ||
             !getInt(item, "color", EMPTY, WHITE, event.color) ||
             !getInt(item, "captured", 0, n * n, event.captured)) {
-            error = QStringLiteral("Dữ liệu nước đi trong lịch sử không hợp lệ.");
+            error = QStringLiteral("The game history contains invalid move data.");
             return false;
         }
         event.action = (Action)action;
@@ -193,15 +193,15 @@ bool LoadMatch(const QString& path, SavedMatch& match, QString& error) {
 
     next.game.newGame(n, handicap);
     if (!next.game.restoreRecord(record, cursor)) {
-        error = QStringLiteral("Không thể dựng lại ván từ lịch sử đã lưu.");
+        error = QStringLiteral("The saved moves could not be replayed.");
         return false;
     }
     if (next.game.end() != (int)record.size() || next.game.cursor() != cursor) {
-        error = QStringLiteral("Game::restoreRecord() chưa khôi phục đúng lịch sử.");
+        error = QStringLiteral("The restored history does not match the saved history.");
         return false;
     }
     if ((int)next.game.phase() != phase) {
-        error = QStringLiteral("Giai đoạn ván không khớp với lịch sử đã lưu.");
+        error = QStringLiteral("The game phase does not match the saved history.");
         return false;
     }
     match = std::move(next);
